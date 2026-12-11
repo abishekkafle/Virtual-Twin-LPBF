@@ -1,0 +1,41 @@
+name: ANSYS Licensed Regression (Self-Hosted)
+
+# Trigger manually once you attach a self-hosted runner on an ANSYS-licensed workstation.
+on:
+  workflow_dispatch:
+    inputs:
+      config_path:
+        description: "YAML configuration to solve with live ANSYS MAPDL"
+        required: true
+        default: "configs/ti64_single_track.yaml"
+
+jobs:
+  ansys-mapdl-solve:
+    runs-on: [self-hosted, windows, ansys]
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install package with ANSYS extras
+        shell: pwsh
+        run: |
+          python -m pip install -e ".[ansys]"
+
+      - name: Verify ANSYS environment
+        shell: pwsh
+        run: lpbf-sim doctor
+
+      - name: Run live PyMAPDL simulation
+        shell: pwsh
+        run: |
+          lpbf-sim run "${{ inputs.config_path }}" --backend pymapdl --output-dir ansys_outputs
+
+      - name: Upload FEA summary artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: ansys-mapdl-summary
+          path: |
+            ansys_outputs/*.json
+            ansys_outputs/*.mac
+            ansys_outputs/*.csv
+            ansys_outputs/*.png

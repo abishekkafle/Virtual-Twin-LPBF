@@ -1,0 +1,322 @@
+import React, { useEffect, useState } from "react";
+import { Eye, Play } from "lucide-react";
+import type { ExperimentPlanDTO, ProcessStage } from "../types";
+import type { LiveProcessTelemetry } from "./Mlab200RLabWebXR";
+
+interface ExperimentDrawerProps {
+  experiment: ExperimentPlanDTO;
+  telemetry: LiveProcessTelemetry;
+  playbackSpeed: number;
+  depowderPreview: boolean;
+  onPlaybackSpeedChange: (speed: number) => void;
+  onDepowderPreviewChange: (enabled: boolean) => void;
+  onJumpToStage: (stage: "PURGE" | "PREHEAT" | "BUILD" | "COOLDOWN" | "DEPOWDER") => void;
+  onJumpToLayer: (layerIndex: number) => void;
+}
+
+const STAGES: { id: "PURGE" | "PREHEAT" | "BUILD" | "COOLDOWN" | "DEPOWDER"; label: string }[] = [
+  { id: "PURGE", label: "1. Purge" },
+  { id: "PREHEAT", label: "2. Preheat" },
+  { id: "BUILD", label: "3. Build" },
+  { id: "COOLDOWN", label: "4. Cool" },
+  { id: "DEPOWDER", label: "5. Depowder" },
+];
+
+const ISLAND_PALETTE = [
+  "#ea580c",
+  "#0284c7",
+  "#059669",
+  "#7c3aed",
+  "#d97706",
+  "#db2777",
+  "#0d9488",
+  "#4f46e5",
+];
+
+function stageRank(st: ProcessStage): number {
+  switch (st) {
+    case "PURGE":
+      return 0;
+    case "PREHEAT":
+      return 1;
+    case "BUILD":
+      return 2;
+    case "COOLDOWN":
+      return 3;
+    case "DEPOWDER":
+      return 4;
+    case "COMPLETE":
+      return 5;
+    default:
+      return -1;
+  }
+}
+
+export const ExperimentDrawer: React.FC<ExperimentDrawerProps> = ({
+  experiment,
+  telemetry,
+  playbackSpeed,
+  depowderPreview,
+  onPlaybackSpeedChange,
+  onDepowderPreviewChange,
+  onJumpToStage,
+  onJumpToLayer,
+}) => {
+  const [inspectLayerIdx, setInspectLayerIdx] = useState<number>(0);
+  const [followLiveLayer, setFollowLiveLayer] = useState<boolean>(true);
+
+  useEffect(() => {
+    if (followLiveLayer && telemetry.stage === "BUILD") {
+      setInspectLayerIdx(Math.max(0, Math.min(experiment.layers.length - 1, telemetry.currentLayer - 1)));
+    }
+  }, [followLiveLayer, telemetry.stage, telemetry.currentLayer, experiment.layers.length]);
+
+  useEffect(() => {
+    setInspectLayerIdx((prev) => Math.min(prev, Math.max(0, experiment.layers.length - 1)));
+  }, [experiment.layers.length]);
+
+  const layer = experiment.layers[inspectLayerIdx] ?? experiment.layers[0];
+  const plateMm = experiment.part.plate_size_mm;
+  const activeRank = stageRank(telemetry.stage);
+
+  // SVG mapping helpers
+  const svgSize = 280;
+  const pad = 18;
+  const drawSize = svgSize - pad * 2;
+  const sx = (xMm: number) => pad + (xMm / plateMm) * drawSize;
+  const sy = (yMm: number) => pad + (1 - yMm / plateMm) * drawSize;
+
+  return (
+    <div className="space-y-4 text-xs">
+      {/* Part Identity */}
+      <div>
+        <div className="flex items-center justify-between gap-2">
+          <h3 className="text-sm font-semibold text-slate-900">{experiment.part.name}</h3>
+          <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-medium text-slate-700">
+            {experiment.part.footprint_x_mm} × {experiment.part.footprint_y_mm} ×{" "}
+            {experiment.part.height_mm} mm
+          </span>
+        </div>
+        <p className="mt-0.5 text-[11px] leading-relaxed text-slate-500">
+          {experiment.part.description}
+        </p>
+      </div>
+
+      {/* Interactive 5-Stage Process Stepper */}
+      <div className="space-y-2 rounded-xl border border-slate-200/80 bg-slate-50/80 p-3">
+        <div className="flex items-center justify-between">
+          <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+            Process Stages (Click to Jump)
+          </span>
+          <span className="tabular-nums text-[11px] font-medium text-slate-600">
+            O₂ {telemetry.o2Ppm} ppm · {telemetry.plateTempC.toFixed(0)} °C
+          </span>
+        </div>
+
+        <div className="grid grid-cols-5 gap-1">
+          {STAGES.map((s, idx) => {
+            const isCurrent = telemetry.stage === s.id;
+            const isDone = activeRank > idx;
+            return (
+              <button
+                key={s.id}
+                onClick={() => onJumpToStage(s.id)}
+                className={`rounded-lg border px-1 py-1.5 text-center text-[10.5px] font-medium transition ${
+                  isCurrent
+                    ? "border-slate-900 bg-slate-900 text-white"
+                    : isDone
+                    ? "border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100"
+                    : "border-slate-200 bg-white text-slate-600 hover:border-slate-300 hover:text-slate-900"
+                }`}
+              >
+                {s.label}
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Playback Speed + Complete Part Reveal Toggle */}
+        <div className="flex items-center justify-between gap-2 pt-1">
+          <div className="flex items-center gap-1 rounded-lg border border-slate-200 bg-white p-0.5 tabular-nums">
+            {[1, 2, 4, 8].map((sp) => (
+              <button
+                key={sp}
+                onClick={() => onPlaybackSpeedChange(sp)}
+                className={`rounded-md px-2 py-0.5 text-[11px] font-medium ${
+                  playbackSpeed === sp
+                    ? "bg-slate-900 text-white"
+                    : "text-slate-500 hover:text-slate-900"
+                }`}
+              >
+                {sp}×
+              </button>
+            ))}
+          </div>
+
+          <button
+            onClick={() => onDepowderPreviewChange(!depowderPreview)}
+            className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] font-medium transition ${
+              depowderPreview
+                ? "border-orange-300 bg-orange-50 text-orange-700"
+                : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+            }`}
+          >
+            <Eye className="h-3.5 w-3.5" />
+            {depowderPreview ? "Hide Powder: ON" : "Reveal Full 3D Part"}
+          </button>
+        </div>
+      </div>
+
+      {/* Complete Layer-by-Layer Scan Strategy Viewer */}
+      {layer && (
+        <div className="space-y-2.5 rounded-xl border border-slate-200/80 bg-white p-3">
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <div className="font-semibold text-slate-900">
+                Scan Strategy — Layer {layer.layer_index + 1} / {experiment.num_layers}
+              </div>
+              <div className="text-[11px] text-slate-500 tabular-nums">
+                {experiment.strategy === "island"
+                  ? "Concept Laser Chessboard Islands"
+                  : experiment.strategy === "stripe"
+                  ? "Parallel Stripes"
+                  : experiment.strategy === "contour_hatch"
+                  ? "Contour + Rotated Infill"
+                  : "Bidirectional Meander"}{" "}
+                · Rot {layer.rotation_deg.toFixed(0)}° · {layer.vector_count} vectors
+              </div>
+            </div>
+            <button
+              onClick={() => {
+                setFollowLiveLayer(true);
+                onJumpToLayer(layer.layer_index);
+              }}
+              className="inline-flex items-center gap-1 rounded-lg bg-slate-900 px-2.5 py-1 text-[11px] font-medium text-white hover:bg-slate-800"
+              title="Run 3D laser from this exact layer"
+            >
+              <Play className="h-3 w-3 fill-current" />
+              Expose
+            </button>
+          </div>
+
+          {/* Layer Scrubber */}
+          <div className="flex items-center gap-2.5">
+            <span className="text-[11px] text-slate-500 tabular-nums">L1</span>
+            <input
+              type="range"
+              min={0}
+              max={Math.max(0, experiment.layers.length - 1)}
+              step={1}
+              value={inspectLayerIdx}
+              onChange={(e) => {
+                setFollowLiveLayer(false);
+                setInspectLayerIdx(Number(e.target.value));
+              }}
+              className="flex-1"
+            />
+            <span className="text-[11px] text-slate-500 tabular-nums">
+              L{experiment.layers.length}
+            </span>
+          </div>
+
+          {/* Sliced Cross-Section & Vector Strategy SVG */}
+          <svg
+            viewBox={`0 0 ${svgSize} ${svgSize}`}
+            className="mx-auto w-full max-w-[290px] rounded-lg border border-slate-200 bg-slate-50"
+          >
+            {/* Subtle build plate footprint */}
+            <rect
+              x={pad}
+              y={pad}
+              width={drawSize}
+              height={drawSize}
+              fill="#ffffff"
+              stroke="#e2e8f0"
+              rx={4}
+            />
+
+            {/* Part Slice Silhouette Fill */}
+            {layer.contour_loops.map((loop, idx) => {
+              const pts = loop.map(([x, y]) => `${sx(x).toFixed(1)},${sy(y).toFixed(1)}`).join(" ");
+              const isInnerBore = experiment.part.id === "hollow_cylinder" && idx === 1;
+              return (
+                <polygon
+                  key={idx}
+                  points={pts}
+                  fill={isInnerBore ? "#ffffff" : "#f1f5f9"}
+                  stroke="#cbd5e1"
+                  strokeWidth={1}
+                />
+              );
+            })}
+
+            {/* Every Scan Vector Color-Coded by Contour vs Island/Stripe */}
+            {layer.vectors.map((v, i) => {
+              const isLiveLayer =
+                telemetry.stage === "BUILD" && telemetry.currentLayer - 1 === layer.layer_index;
+              const isLiveCursor = isLiveLayer && telemetry.vectorIndex === i + 1;
+              const strokeColor =
+                isLiveCursor
+                  ? "#ea580c"
+                  : v.vector_type === "contour"
+                  ? "#0284c7"
+                  : ISLAND_PALETTE[(Math.max(1, v.island_id) - 1) % ISLAND_PALETTE.length];
+
+              return (
+                <line
+                  key={v.index}
+                  x1={sx(v.x0_mm)}
+                  y1={sy(v.y0_mm)}
+                  x2={sx(v.x1_mm)}
+                  y2={sy(v.y1_mm)}
+                  stroke={strokeColor}
+                  strokeWidth={isLiveCursor ? 2.6 : v.vector_type === "contour" ? 1.8 : 1.25}
+                  strokeLinecap="round"
+                  opacity={isLiveLayer && telemetry.vectorIndex > 0 && i >= telemetry.vectorIndex ? 0.25 : 0.92}
+                />
+              );
+            })}
+          </svg>
+
+          <div className="flex flex-wrap items-center justify-center gap-3 text-[10.5px] text-slate-500">
+            <span className="inline-flex items-center gap-1">
+              <span className="h-0.5 w-3 bg-sky-600" />
+              Contour Border
+            </span>
+            <span className="inline-flex items-center gap-1">
+              <span className="h-0.5 w-3 bg-orange-600" />
+              Infill / Islands (color = scan order)
+            </span>
+          </div>
+        </div>
+      )}
+
+      {/* Quantitative Experiment Report */}
+      <div className="grid grid-cols-2 gap-2 tabular-nums">
+        {[
+          [
+            "Predicted Density",
+            experiment.predicted_relative_density_pct
+              ? `${experiment.predicted_relative_density_pct.toFixed(1)}%`
+              : "—",
+          ],
+          ["Est. Build Time", `${experiment.estimated_total_build_time_min.toFixed(1)} min`],
+          ["Total Scan Path", `${experiment.estimated_real_scan_length_m.toFixed(2)} m`],
+          ["Laser Energy", `${experiment.estimated_energy_kj.toFixed(2)} kJ`],
+          ["Total Vectors", `${experiment.total_vectors}`],
+          [
+            experiment.strategy === "island" ? "Total Islands" : "Layer Rotation",
+            experiment.strategy === "island"
+              ? `${experiment.total_islands}`
+              : `${experiment.layer_rotation_deg}° / layer`,
+          ],
+        ].map(([label, val]) => (
+          <div key={label} className="rounded-xl border border-slate-200/80 bg-slate-50/80 p-2.5">
+            <div className="text-[11px] text-slate-500">{label}</div>
+            <div className="mt-0.5 text-sm font-semibold text-slate-900">{val}</div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+};

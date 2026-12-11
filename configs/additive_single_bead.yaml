@@ -1,0 +1,30 @@
+name: additive_ti64_single_bead
+description: "ANSYS Additive Science single-bead melt-pool simulation configuration"
+backend: pyadditive
+material: Ti-6Al-4V
+
+laser:
+  power_w: 195.0
+  scan_speed_mm_s: 1000.0
+  beam_diameter_um: 100.0
+  absorptivity: 0.38
+  heat_source_model: gaussian
+
+process:
+  layer_thickness_um: 30.0
+  hatch_spacing_um: 90.0
+  preheat_temp_k: 353.15
+
+scan:
+  strategy: single_track
+  track_length_mm: 3.0
+  num_tracks: 1
+  num_layers: 1
+
+additive:
+  simulation_type: single_bead  # single_bead | porosity | microstructure
+  bead_length_mm: 3.0
+  sample_size_mm: 1.0
+  host: localhost
+  port: 50052
+  export_manifest_only: false

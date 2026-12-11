@@ -1,0 +1,47 @@
+name: mlab200r_ti64_cl41ti
+description: "Concept Laser Mlab 200R — CL 41TI ELI (Ti-6Al-4V) 180 W Island Experiment"
+backend: analytical
+material: Ti-6Al-4V
+
+laser:
+  power_w: 180.0
+  num_lasers: 1
+  scan_speed_mm_s: 900.0
+  beam_diameter_um: 75.0
+  absorptivity: 0.38
+  heat_source_model: goldak
+
+process:
+  layer_thickness_um: 25.0
+  hatch_spacing_um: 85.0
+  preheat_temp_k: 353.15
+  ambient_temp_k: 298.15
+  convection_coeff_w_m2k: 15.0
+  emissivity: 0.35
+
+scan:
+  part_geometry: overhang_bridge
+  strategy: island
+  include_contour: true
+  island_size_mm: 4.5
+  track_length_mm: 2.2
+  num_tracks: 4
+  num_layers: 10
+  layer_rotation_deg: 67.0
+  dwell_time_ms: 0.2
+
+domain:
+  length_mm: 3.0
+  width_mm: 1.8
+  substrate_height_mm: 0.8
+  fine_mesh_um: 25.0
+  coarse_mesh_um: 100.0
+  time_step_us: 25.0
+
+ansys:
+  nproc: 4
+  launch_gui: false
+  export_apdl_only: true
+  element_type: SOLID70
+  use_birth_death: true
+  cleanup_on_exit: true

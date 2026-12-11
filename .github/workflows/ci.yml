@@ -1,0 +1,74 @@
+name: CI
+
+on:
+  push:
+    branches: ["main", "master"]
+  pull_request:
+
+jobs:
+  lint-and-test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.11", "3.12", "3.13"]
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python ${{ matrix.python-version }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Install package, web, and dev dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[web,dev]"
+
+      - name: Lint with Ruff
+        run: ruff check src tests
+
+      - name: Run test suite (solvers + CLI + FastAPI)
+        run: pytest --cov=lpbf_sim --cov-report=term-missing
+
+      - name: Smoke-test CLI (analytical run + APDL export + DOE)
+        run: |
+          lpbf-sim doctor
+          lpbf-sim run configs/ti64_single_track.yaml -o ci_outputs/single
+          lpbf-sim export-apdl configs/in718_multitrack_hatch.yaml -o ci_outputs/apdl
+          lpbf-sim doe configs/ss316l_doe_sweep.yaml -o ci_outputs/doe
+
+      - name: Upload sample plots and APDL deck
+        if: matrix.python-version == '3.12'
+        uses: actions/upload-artifact@v4
+        with:
+          name: lpbf-ci-artifacts
+          path: |
+            ci_outputs/single/*.png
+            ci_outputs/single/*.json
+            ci_outputs/apdl/*.mac
+            ci_outputs/doe/*.png
+            ci_outputs/doe/*.csv
+
+  frontend-build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: npm ci
+
+      - name: Typecheck and build production bundle
+        working-directory: frontend
+        run: npm run build

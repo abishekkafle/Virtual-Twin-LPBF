@@ -1,0 +1,43 @@
+name: in718_multitrack_hatch
+description: "Inconel 718 3-track bidirectional raster scan for PyMAPDL thermal history"
+backend: pymapdl
+material: IN718
+
+laser:
+  power_w: 285.0
+  scan_speed_mm_s: 960.0
+  beam_diameter_um: 100.0
+  absorptivity: 0.36
+  heat_source_model: goldak
+
+process:
+  layer_thickness_um: 40.0
+  hatch_spacing_um: 110.0
+  preheat_temp_k: 373.15
+  ambient_temp_k: 298.15
+  convection_coeff_w_m2k: 18.0
+  emissivity: 0.40
+
+scan:
+  strategy: raster
+  track_length_mm: 2.5
+  num_tracks: 3
+  num_layers: 2
+  layer_rotation_deg: 67.0
+  dwell_time_ms: 0.5
+
+domain:
+  length_mm: 4.0
+  width_mm: 2.0
+  substrate_height_mm: 1.0
+  fine_mesh_um: 30.0
+  coarse_mesh_um: 120.0
+  time_step_us: 30.0
+
+ansys:
+  nproc: 4
+  launch_gui: false
+  export_apdl_only: true
+  element_type: SOLID70
+  use_birth_death: true
+  cleanup_on_exit: true
