@@ -1,9 +1,12 @@
 import type {
   AnsysJobDTO,
+  BayesianObjectiveMode,
+  BayesianOptResponseDTO,
   CalibrationResponseDTO,
   DOEResponse,
   EnvironmentReport,
   ExportAPDLResponse,
+  FastABCompareDTO,
   MaterialDTO,
   PartSpecDTO,
   PresetDTO,
@@ -81,5 +84,25 @@ export const api = {
     request<SimulationConfig>("/api/parse-yaml", {
       method: "POST",
       body: JSON.stringify({ yaml_text }),
+    }),
+  runBayesianOptimize: (
+    config: SimulationConfig,
+    objective: BayesianObjectiveMode = "balanced_density",
+    n_init = 6,
+    n_iter = 10
+  ) =>
+    request<BayesianOptResponseDTO>("/api/ai/optimize", {
+      method: "POST",
+      body: JSON.stringify({ config, objective, n_init, n_iter }),
+    }),
+  runFastABCompare: (config: SimulationConfig, baseline_strategy = "meander") =>
+    request<FastABCompareDTO>("/api/ai/ab-compare", {
+      method: "POST",
+      body: JSON.stringify({ config, baseline_strategy }),
+    }),
+  submitAnsysABJob: (config: SimulationConfig, baseline_strategy = "meander") =>
+    request<AnsysJobDTO>("/api/ansys/ab-jobs", {
+      method: "POST",
+      body: JSON.stringify({ config, baseline_strategy }),
     }),
 };

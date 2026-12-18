@@ -12,7 +12,8 @@ export type ScanStrategy =
   | "meander"
   | "stripe"
   | "island"
-  | "contour_hatch";
+  | "contour_hatch"
+  | "ai_adaptive";
 export type ElementType = "SOLID70" | "SOLID278";
 export type AdditiveSimType = "single_bead" | "porosity" | "microstructure";
 export type ProcessStage =
@@ -150,6 +151,11 @@ export interface ExperimentVectorDTO {
   vector_type: "contour" | "infill";
   island_id: number;
   length_mm: number;
+  power_w?: number;
+  power_factor?: number;
+  overhang_fraction?: number;
+  predicted_preheat_k?: number;
+  zone?: "core" | "overhang" | "edge_short" | "preheat_comp" | "contour";
 }
 
 export interface ExperimentLayerDTO {
@@ -173,6 +179,24 @@ export interface PartSpecDTO {
   plate_size_mm?: number;
 }
 
+export interface AiScanSummaryDTO {
+  enabled: boolean;
+  nominal_power_w: number;
+  mean_power_w: number;
+  min_power_w: number;
+  max_power_w: number;
+  overhang_vector_count: number;
+  overhang_vector_pct: number;
+  short_edge_vector_count: number;
+  preheat_comp_vector_count: number;
+  hotspot_reduction_pct: number;
+  uniformity_gain_pct: number;
+  baseline_peak_preheat_k: number;
+  ai_peak_preheat_k: number;
+  baseline_preheat_std_k: number;
+  ai_preheat_std_k: number;
+}
+
 export interface ExperimentPlanDTO {
   part: PartSpecDTO & { plate_size_mm: number };
   strategy: ScanStrategy;
@@ -188,6 +212,7 @@ export interface ExperimentPlanDTO {
   estimated_total_build_time_min: number;
   estimated_energy_kj: number;
   predicted_relative_density_pct: number | null;
+  ai_summary?: AiScanSummaryDTO | null;
   layers: ExperimentLayerDTO[];
 }
 
@@ -365,7 +390,7 @@ export interface StructuralMetricsDTO {
 
 export interface AnsysJobResultDTO {
   case_name: string;
-  backend: "pymapdl" | "pyadditive";
+  backend: "pymapdl" | "pyadditive" | "pymapdl_ab";
   material: {
     name: string;
     solidus_temp_k: number;
@@ -381,12 +406,30 @@ export interface AnsysJobResultDTO {
   top_surface_field: ThermalField2D | null;
   cross_section_field: ThermalField2D | null;
   transient_frames?: TransientThermalFrameDTO[];
-  generated_files: string[];
+  generated_files?: string[];
+  ab_benchmark?: boolean;
+  baseline_strategy?: string;
+  ai_strategy?: string;
+  baseline?: AnsysJobResultDTO;
+  ai_adaptive?: AnsysJobResultDTO;
+  deltas?: {
+    peak_temp_delta_k: number;
+    temp_std_reduction_pct: number;
+    step_peak_stability_gain_pct: number;
+    baseline_mean_power_w: number;
+    ai_mean_power_w: number;
+    baseline_von_mises_mpa?: number;
+    ai_von_mises_mpa?: number;
+    stress_reduction_pct?: number;
+    baseline_curl_um?: number;
+    ai_curl_um?: number;
+    warpage_reduction_pct?: number;
+  };
 }
 
 export interface AnsysJobDTO {
   job_id: string;
-  backend: "pymapdl" | "pyadditive";
+  backend: "pymapdl" | "pyadditive" | "pymapdl_ab";
   case_name: string;
   material: string;
   fidelity: string;
@@ -397,4 +440,114 @@ export interface AnsysJobDTO {
   elapsed_s: number;
   error: string | null;
   result?: AnsysJobResultDTO | null;
+}
+
+export type BayesianObjectiveMode = "balanced_density" | "max_productivity" | "low_stress";
+
+export interface BayesianIterationDTO {
+  iteration: number;
+  phase: "init_lhs" | "gp_ei";
+  power_w: number;
+  scan_speed_mm_s: number;
+  hatch_spacing_um: number;
+  ved_j_mm3: number;
+  build_rate_mm3_s: number;
+  relative_density_pct: number;
+  tang_lof_index: number;
+  regime: MeltPoolRegime;
+  score: number;
+  best_score_so_far: number;
+  expected_improvement: number;
+}
+
+export interface BayesianOptResponseDTO {
+  material: string;
+  objective: BayesianObjectiveMode;
+  total_evaluations: number;
+  runtime_s: number;
+  bounds: {
+    power_w: [number, number];
+    scan_speed_mm_s: [number, number];
+    hatch_spacing_um: [number, number];
+  };
+  baseline: {
+    power_w: number;
+    scan_speed_mm_s: number;
+    hatch_spacing_um: number;
+    ved_j_mm3: number;
+    build_rate_mm3_s: number;
+    relative_density_pct: number;
+    tang_lof_index: number;
+    regime: MeltPoolRegime;
+    score: number;
+  };
+  best_recipe: {
+    power_w: number;
+    scan_speed_mm_s: number;
+    hatch_spacing_um: number;
+    recommended_strategy: ScanStrategy;
+    ved_j_mm3: number;
+    build_rate_mm3_s: number;
+    relative_density_pct: number;
+    tang_lof_index: number;
+    keyhole_porosity_pct: number;
+    regime: MeltPoolRegime;
+    width_um: number;
+    depth_um: number;
+    peak_temp_k: number;
+    score: number;
+  };
+  deltas: {
+    density_gain_pct: number;
+    build_rate_gain_pct: number;
+    score_gain: number;
+  };
+  iterations: BayesianIterationDTO[];
+}
+
+export interface FastABCompareDTO {
+  material: string;
+  part_geometry: PartGeometryId;
+  baseline_strategy: string;
+  ai_strategy: string;
+  baseline: {
+    strategy: string;
+    nominal_power_w: number;
+    mean_power_w: number;
+    peak_preheat_residual_k: number;
+    preheat_std_k: number;
+    effective_peak_temp_k: number;
+    melt_pool_width_um: number;
+    melt_pool_depth_um: number;
+    regime: MeltPoolRegime;
+    relative_density_pct: number;
+    estimated_energy_kj: number;
+    total_vectors: number;
+  };
+  ai_adaptive: {
+    strategy: string;
+    nominal_power_w: number;
+    mean_power_w: number;
+    min_power_w: number;
+    max_power_w: number;
+    peak_preheat_residual_k: number;
+    preheat_std_k: number;
+    effective_peak_temp_k: number;
+    melt_pool_width_um: number;
+    melt_pool_depth_um: number;
+    regime: MeltPoolRegime;
+    relative_density_pct: number;
+    estimated_energy_kj: number;
+    total_vectors: number;
+    overhang_vector_count: number;
+    overhang_vector_pct: number;
+    short_edge_vector_count: number;
+  };
+  improvements: {
+    hotspot_reduction_pct: number;
+    uniformity_gain_pct: number;
+    peak_temp_delta_k: number;
+    energy_saving_pct: number;
+    overhang_vectors_protected: number;
+  };
 }

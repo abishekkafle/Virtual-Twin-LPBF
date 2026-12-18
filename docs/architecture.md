@@ -59,3 +59,17 @@ Each simulation classifies the melt pool into one of six operating regimes:
 | `balling_risk` | $L / W > 5.0$ |
 | `transition` | $0.50 < D / W \le 0.75$ or $\Delta H / h_s > 6.0$ |
 | `conduction` | Stable nominal LPBF window |
+
+## 4. AI Adaptive Scanning and Bayesian Optimization
+
+### 4.1 Physics-Informed AI Adaptive Scan Strategy (`ai_scanner.py`)
+
+For each sliced layer $k$, the controller performs three steps:
+
+1. **Downskin overhang detection:** Samples points along each scan vector against the layer $k-1$ solid footprint to compute its unsupported fraction $f_{\text{ovh}} \in [0, 1]$.
+2. **Thermal-superposition sequencing:** Models residual preheat from previously scanned islands using a 2D decaying Gaussian thermal kernel and orders islands via centrality-weighted greedy scheduling followed by minimax 2-opt swap refinement to reduce peak preheat and avoid interior thermal trapping.
+3. **Closed-loop power modulation:** Scales vector laser power by $P_{\text{mod}} = P_{\text{nom}} \cdot \text{clip}(\gamma_{\text{ovh}} \gamma_{\text{short}} \gamma_{\text{preheat}}, 0.65, 1.0)$. In mesoscale FEA mode (`strategy: ai_adaptive`), modulated per-segment power is passed directly into each ANSYS MAPDL load step (`BFE,E_CUR,HGEN`).
+
+### 4.2 Gaussian Process Bayesian Process Optimizer (`ai_optimizer.py`)
+
+Searches $(P, v, h)$ inside the Mlab 200R operating envelope using an exact Matérn-5/2 Gaussian Process surrogate (Cholesky posterior) and analytical Expected Improvement over Latin-Hypercube candidate pools. Objective scores combine Eagar-Tsai melt-pool depth, Tang et al. lack-of-fusion overlap, keyhole and balling penalties, volumetric build rate $v \cdot h \cdot t$, and thermal gradient.

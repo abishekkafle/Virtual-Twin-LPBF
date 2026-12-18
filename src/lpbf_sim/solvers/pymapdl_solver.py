@@ -49,9 +49,10 @@ class PyMapdlSolver(BaseSolver):
         """Return (fine_mesh_m, coarse_mesh_m, max_steps) tuned to selected fidelity preset."""
         preset = config.ansys.fidelity
         if preset == "fast":
+            fine = 70e-6 if config.ansys.coupled_structural else 50e-6
             return (
-                max(config.domain.fine_mesh_m, 45e-6),
-                max(config.domain.coarse_mesh_um * 1e-6, 140e-6),
+                max(config.domain.fine_mesh_m, fine),
+                max(config.domain.coarse_mesh_um * 1e-6, 160e-6),
                 18,
             )
         if preset == "standard":
@@ -344,11 +345,13 @@ class PyMapdlSolver(BaseSolver):
         layer_idx: int,
         prev_layer: int,
         fine_mesh_m: float,
+        step_power_w: float | None = None,
     ) -> list[str]:
         """Build APDL lines for a single moving-laser transient load step."""
         dom = config.domain
         proc = config.process
         laser = config.laser
+        eff_power_w = laser.power_w if step_power_w is None else max(0.0, step_power_w)
         r_beam = laser.beam_radius_m
         pen_depth, _ = self._effective_penetration_depth_m(config, material)
         a_axis = r_beam
@@ -358,10 +361,10 @@ class PyMapdlSolver(BaseSolver):
         rad_cutoff = max(3.0 * r_beam, 2.2 * fine_mesh_m)
         z_cutoff = max(2.5 * pen_depth, 2.2 * proc.layer_thickness_m)
 
-        q_coeff_front = (6.0 * math.sqrt(3.0) * 0.6 * laser.absorptivity * laser.power_w) / (
+        q_coeff_front = (6.0 * math.sqrt(3.0) * 0.6 * laser.absorptivity * eff_power_w) / (
             a_axis * b_axis * cf_axis * math.pi * math.sqrt(math.pi)
         )
-        q_coeff_rear = (6.0 * math.sqrt(3.0) * 1.4 * laser.absorptivity * laser.power_w) / (
+        q_coeff_rear = (6.0 * math.sqrt(3.0) * 1.4 * laser.absorptivity * eff_power_w) / (
             a_axis * b_axis * cr_axis * math.pi * math.sqrt(math.pi)
         )
 
@@ -423,7 +426,7 @@ class PyMapdlSolver(BaseSolver):
                     ]
                 )
             else:
-                q_gauss = (2.0 * laser.absorptivity * laser.power_w) / (
+                q_gauss = (2.0 * laser.absorptivity * eff_power_w) / (
                     math.pi * (r_beam**2) * pen_depth
                 )
                 lines.append(
@@ -572,6 +575,7 @@ class PyMapdlSolver(BaseSolver):
                     layer_idx,
                     prev_layer,
                     dom.fine_mesh_m,
+                    step_power_w=float(sample["power_w"]),
                 )
             )
             prev_layer = layer_idx
@@ -943,12 +947,15 @@ class PyMapdlSolver(BaseSolver):
                 times = np.linspace(1e-4, 2e-3, max_steps)
 
             step_records: list[tuple[int, float, float, float, bool]] = []
+            active_powers: list[float] = []
             prev_layer = -1
             for idx, t_val in enumerate(times, start=1):
                 if cancel_check is not None and cancel_check():
                     raise RuntimeError("ANSYS MAPDL job cancelled by user.")
 
-                (xl, yl, zl), laser_on, _, l_idx = scan_path.position_at(float(t_val))
+                (xl, yl, zl), laser_on, step_power_w, l_idx = scan_path.position_at(float(t_val))
+                if laser_on and step_power_w > 0.0:
+                    active_powers.append(float(step_power_w))
                 l_idx_clamped = min(l_idx, 2)
                 step_lines = self._step_apdl_lines(
                     config,
@@ -961,6 +968,7 @@ class PyMapdlSolver(BaseSolver):
                     l_idx_clamped,
                     prev_layer,
                     fine_m,
+                    step_power_w=step_power_w,
                 )
                 prev_layer = l_idx_clamped
                 step_mac = Path(run_location) / f"step_{idx:03d}.mac"
@@ -1140,6 +1148,11 @@ class PyMapdlSolver(BaseSolver):
             if powder_total_elems > 0
             else 0.0
         )
+        top_temp_std_k = (
+            round(float(np.std(top_field.temperature_k)), 2) if top_field is not None else 0.0
+        )
+        active_peaks = [f.peak_temp_k for f in transient_frames if f.laser_on]
+        step_peak_std_k = round(float(np.std(active_peaks)), 2) if len(active_peaks) > 1 else 0.0
         return SimulationResult(
             case_name=config.name,
             backend=self.backend_name,
@@ -1168,6 +1181,19 @@ class PyMapdlSolver(BaseSolver):
                 "powder_elements_total": powder_total_elems,
                 "consolidated_elements": consolidated_elems,
                 "consolidated_fraction_pct": consolidated_pct,
+                "top_surface_temp_std_k": top_temp_std_k,
+                "step_peak_temp_std_k": step_peak_std_k,
+                "mean_active_power_w": (
+                    round(float(np.mean(active_powers)), 2)
+                    if active_powers
+                    else config.laser.power_w
+                ),
+                "min_active_power_w": (
+                    round(float(min(active_powers)), 2) if active_powers else config.laser.power_w
+                ),
+                "max_active_power_w": (
+                    round(float(max(active_powers)), 2) if active_powers else config.laser.power_w
+                ),
                 "apdl_macro": str(mac_path),
                 "nproc": config.ansys.nproc,
                 "element_type": config.ansys.element_type,

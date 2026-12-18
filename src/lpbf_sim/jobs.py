@@ -39,7 +39,7 @@ class AnsysJobRecord:
     """Tracks lifecycle, progress logs, and extracted FEA results for one ANSYS job."""
 
     job_id: str
-    backend: Literal["pymapdl", "pyadditive"]
+    backend: Literal["pymapdl", "pyadditive", "pymapdl_ab"]
     case_name: str
     material_name: str
     fidelity: str
@@ -120,6 +120,198 @@ class AnsysJobManager:
         )
         worker.start()
         return record
+
+    def submit_ab_benchmark(
+        self,
+        config: SimulationConfig,
+        baseline_strategy: str = "meander",
+    ) -> AnsysJobRecord:
+        """Launch a paired live ANSYS MAPDL A/B job: Standard vs. AI Adaptive."""
+        job_id = uuid.uuid4().hex[:10]
+        material = MaterialLibrary.get(config.material)
+        base_strat = (
+            baseline_strategy
+            if baseline_strategy in ("meander", "island", "stripe", "raster", "contour_hatch")
+            else "meander"
+        )
+        job_cfg = config.model_copy(deep=True)
+        job_cfg.backend = "pymapdl"
+        job_cfg.ansys.export_apdl_only = False
+        job_cfg.scan.num_tracks = max(4, min(job_cfg.scan.num_tracks, 4))
+        # Compact mesoscale multi-track patch keeps dt ~ 100-140 us for converged SOLID70 + SOLID185
+        job_cfg.scan.track_length_mm = min(job_cfg.scan.track_length_mm, 0.55)
+        job_cfg.domain.length_mm = min(job_cfg.domain.length_mm, 1.4)
+        job_cfg.domain.width_mm = min(job_cfg.domain.width_mm, 1.1)
+
+        record = AnsysJobRecord(
+            job_id=job_id,
+            backend="pymapdl_ab",
+            case_name=f"{job_cfg.name}_ab_{base_strat}_vs_ai",
+            material_name=material.name,
+            fidelity=job_cfg.ansys.fidelity,
+            logs=[
+                f"Submitted live ANSYS MAPDL A/B benchmark: {base_strat} vs. ai_adaptive "
+                f"({material.name}, {job_cfg.ansys.fidelity})."
+            ],
+        )
+        with self._lock:
+            self._jobs[job_id] = record
+
+        worker = threading.Thread(
+            target=self._run_ab_job,
+            args=(job_id, job_cfg, base_strat),
+            daemon=True,
+            name=f"ansys-ab-{job_id}",
+        )
+        worker.start()
+        return record
+
+    def _run_ab_job(
+        self,
+        job_id: str,
+        config: SimulationConfig,
+        baseline_strategy: str,
+    ) -> None:
+        self._update(
+            job_id,
+            status="running",
+            started_at=time.time(),
+            progress_pct=2.0,
+            message=f"Phase A/2: Launching ANSYS MAPDL for baseline '{baseline_strategy}'...",
+            log=f"Phase A: Running baseline strategy '{baseline_strategy}'...",
+        )
+        out_root = self._work_root / job_id
+        out_a = out_root / "baseline"
+        out_b = out_root / "ai_adaptive"
+        out_a.mkdir(parents=True, exist_ok=True)
+        out_b.mkdir(parents=True, exist_ok=True)
+
+        def on_prog_a(pct: float, msg: str) -> None:
+            scaled = 2.0 + pct * 0.46
+            self._update(job_id, progress_pct=scaled, message=f"[A: {baseline_strategy}] {msg}")
+
+        def on_prog_b(pct: float, msg: str) -> None:
+            scaled = 50.0 + pct * 0.48
+            self._update(job_id, progress_pct=scaled, message=f"[B: ai_adaptive] {msg}")
+
+        try:
+            solver = PyMapdlSolver()
+            cfg_a = config.model_copy(deep=True)
+            cfg_a.name = f"{config.name}_baseline_{baseline_strategy}"
+            cfg_a.scan.strategy = baseline_strategy  # type: ignore[assignment]
+            res_a = solver.run(
+                cfg_a,
+                out_a,
+                on_progress=on_prog_a,
+                cancel_check=lambda: self._is_cancelled(job_id),
+            )
+            payload_a = self._serialize_result(res_a, cfg_a)
+
+            peak_a = res_a.metrics.peak_temp_k if res_a.metrics else 0.0
+            self._update(
+                job_id,
+                progress_pct=50.0,
+                message="Phase B/2: Launching ANSYS MAPDL for AI Adaptive scan strategy...",
+                log=f"Phase A complete (T_max={peak_a:.1f} K). Starting Phase B...",
+            )
+
+            cfg_b = config.model_copy(deep=True)
+            cfg_b.name = f"{config.name}_ai_adaptive"
+            cfg_b.scan.strategy = "ai_adaptive"
+            res_b = solver.run(
+                cfg_b,
+                out_b,
+                on_progress=on_prog_b,
+                cancel_check=lambda: self._is_cancelled(job_id),
+            )
+            payload_b = self._serialize_result(res_b, cfg_b)
+
+            base_peak = res_a.metrics.peak_temp_k if res_a.metrics else 0.0
+            ai_peak = res_b.metrics.peak_temp_k if res_b.metrics else 0.0
+            base_tstd = float(res_a.metadata.get("top_surface_temp_std_k", 0.0))
+            ai_tstd = float(res_b.metadata.get("top_surface_temp_std_k", 0.0))
+            base_pstd = float(res_a.metadata.get("step_peak_temp_std_k", 0.0))
+            ai_pstd = float(res_b.metadata.get("step_peak_temp_std_k", 0.0))
+
+            deltas: dict[str, Any] = {
+                "peak_temp_delta_k": round(ai_peak - base_peak, 1),
+                "temp_std_reduction_pct": (
+                    round(100.0 * (base_tstd - ai_tstd) / max(base_tstd, 1e-6), 1)
+                    if base_tstd > 0
+                    else 0.0
+                ),
+                "step_peak_stability_gain_pct": (
+                    round(100.0 * (base_pstd - ai_pstd) / max(base_pstd, 1e-6), 1)
+                    if base_pstd > 0
+                    else 0.0
+                ),
+                "baseline_mean_power_w": float(
+                    res_a.metadata.get("mean_active_power_w", cfg_a.laser.power_w)
+                ),
+                "ai_mean_power_w": float(
+                    res_b.metadata.get("mean_active_power_w", cfg_b.laser.power_w)
+                ),
+            }
+            if res_a.structural_metrics and res_b.structural_metrics:
+                sa = res_a.structural_metrics
+                sb = res_b.structural_metrics
+                deltas["baseline_von_mises_mpa"] = round(sa.max_von_mises_mpa, 1)
+                deltas["ai_von_mises_mpa"] = round(sb.max_von_mises_mpa, 1)
+                deltas["stress_reduction_pct"] = round(
+                    100.0 * (sa.max_von_mises_mpa - sb.max_von_mises_mpa)
+                    / max(sa.max_von_mises_mpa, 1e-6),
+                    1,
+                )
+                deltas["baseline_curl_um"] = round(sa.max_upward_curl_um, 2)
+                deltas["ai_curl_um"] = round(sb.max_upward_curl_um, 2)
+                deltas["warpage_reduction_pct"] = round(
+                    100.0 * (sa.max_upward_curl_um - sb.max_upward_curl_um)
+                    / max(sa.max_upward_curl_um, 1e-6),
+                    1,
+                )
+
+            ab_payload = {
+                "ab_benchmark": True,
+                "baseline_strategy": baseline_strategy,
+                "ai_strategy": "ai_adaptive",
+                "baseline": payload_a,
+                "ai_adaptive": payload_b,
+                "deltas": deltas,
+                # Expose AI Adaptive field at top-level so 3D twin can immediately render it
+                "top_surface_field": payload_b.get("top_surface_field"),
+                "cross_section_field": payload_b.get("cross_section_field"),
+                "transient_frames": payload_b.get("transient_frames", []),
+                "metrics": payload_b.get("metrics"),
+                "structural_metrics": payload_b.get("structural_metrics"),
+                "porosity": payload_b.get("porosity"),
+                "metadata": payload_b.get("metadata"),
+                "material": payload_b.get("material"),
+                "backend": "pymapdl_ab",
+                "case_name": f"{config.name}_ab",
+                "runtime_s": round(res_a.runtime_s + res_b.runtime_s, 2),
+            }
+            self._update(
+                job_id,
+                status="completed",
+                progress_pct=100.0,
+                finished_at=time.time(),
+                message="Live ANSYS MAPDL A/B benchmark complete.",
+                result_payload=ab_payload,
+                log=(
+                    f"A/B Complete: dT_peak={deltas['peak_temp_delta_k']:+.1f} K, "
+                    f"Temp Std {deltas['temp_std_reduction_pct']:+.1f}%."
+                ),
+            )
+        except Exception as exc:
+            is_cancel = self._is_cancelled(job_id)
+            self._update(
+                job_id,
+                status="cancelled" if is_cancel else "failed",
+                finished_at=time.time(),
+                error=None if is_cancel else str(exc),
+                message="Cancelled by operator." if is_cancel else f"ANSYS A/B job failed: {exc}",
+                log=f"ERROR: {exc}",
+            )
 
     def _update(self, job_id: str, **kwargs: Any) -> None:
         with self._lock:

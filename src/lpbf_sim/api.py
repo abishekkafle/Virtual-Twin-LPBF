@@ -16,6 +16,8 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from lpbf_sim import __version__
+from lpbf_sim.ai_optimizer import ObjectiveMode, SearchBounds, run_bayesian_process_optimization
+from lpbf_sim.ai_scanner import run_fast_ab_comparison
 from lpbf_sim.config import DOEConfig, SimulationConfig, load_simulation_config
 from lpbf_sim.doe import run_doe_sweep
 from lpbf_sim.jobs import AnsysJobManager
@@ -87,6 +89,28 @@ class AnsysJobRequest(BaseModel):
 
     backend: str = Field("pymapdl", pattern="^(pymapdl|pyadditive)$")
     config: SimulationConfig = Field(default_factory=SimulationConfig)
+
+
+class BayesianOptRequest(BaseModel):
+    """API request payload for Gaussian Process Bayesian Process Optimization."""
+
+    config: SimulationConfig = Field(default_factory=SimulationConfig)
+    objective: ObjectiveMode = "balanced_density"
+    n_init: int = Field(6, ge=4, le=12)
+    n_iter: int = Field(10, ge=4, le=20)
+    power_min_w: float = Field(70.0, gt=0.0, le=200.0)
+    power_max_w: float = Field(200.0, gt=0.0, le=200.0)
+    speed_min_mm_s: float = Field(350.0, gt=0.0)
+    speed_max_mm_s: float = Field(1750.0, gt=0.0)
+    hatch_min_um: float = Field(60.0, gt=0.0)
+    hatch_max_um: float = Field(120.0, gt=0.0)
+
+
+class ABCompareRequest(BaseModel):
+    """API request payload for Standard vs. AI Adaptive A/B comparison."""
+
+    config: SimulationConfig = Field(default_factory=SimulationConfig)
+    baseline_strategy: str = Field("meander")
 
 
 def create_app() -> FastAPI:
@@ -373,6 +397,58 @@ def create_app() -> FastAPI:
         except KeyError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         rec = job_manager.submit(req.config, backend=req.backend)  # type: ignore[arg-type]
+        return rec.to_dict(include_result=False)
+
+    @api.post("/api/ai/optimize")
+    def run_ai_bayesian_optimize(req: BayesianOptRequest) -> dict[str, Any]:
+        if req.power_max_w <= req.power_min_w:
+            raise HTTPException(status_code=400, detail="power_max_w must exceed power_min_w.")
+        if req.speed_max_mm_s <= req.speed_min_mm_s:
+            raise HTTPException(
+                status_code=400, detail="speed_max_mm_s must exceed speed_min_mm_s."
+            )
+        if req.hatch_max_um <= req.hatch_min_um:
+            raise HTTPException(status_code=400, detail="hatch_max_um must exceed hatch_min_um.")
+        try:
+            MaterialLibrary.get(req.config.material)
+            bounds = SearchBounds(
+                power_min_w=req.power_min_w,
+                power_max_w=req.power_max_w,
+                speed_min_mm_s=req.speed_min_mm_s,
+                speed_max_mm_s=req.speed_max_mm_s,
+                hatch_min_um=req.hatch_min_um,
+                hatch_max_um=req.hatch_max_um,
+            )
+            return run_bayesian_process_optimization(
+                base_config=req.config,
+                objective=req.objective,
+                n_init=req.n_init,
+                n_iter=req.n_iter,
+                bounds=bounds,
+            )
+        except (KeyError, ValueError) as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @api.post("/api/ai/ab-compare")
+    def run_ai_ab_compare(req: ABCompareRequest) -> dict[str, Any]:
+        try:
+            MaterialLibrary.get(req.config.material)
+            return run_fast_ab_comparison(
+                config=req.config,
+                baseline_strategy=req.baseline_strategy,
+            )
+        except (KeyError, ValueError) as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @api.post("/api/ansys/ab-jobs")
+    def submit_ansys_ab_job(req: ABCompareRequest) -> dict[str, Any]:
+        try:
+            MaterialLibrary.get(req.config.material)
+        except KeyError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        rec = job_manager.submit_ab_benchmark(
+            req.config, baseline_strategy=req.baseline_strategy
+        )
         return rec.to_dict(include_result=False)
 
     @api.get("/api/ansys/jobs")

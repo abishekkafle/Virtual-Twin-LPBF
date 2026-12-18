@@ -2814,6 +2814,8 @@ export const Mlab200RLabWebXR = forwardRef<Mlab200RLabHandle, Mlab200RLabWebXRPr
         let isLaserOnNow = false;
         let currentVecIdx = 0;
         let totalLayerVecs = curBlock.layer?.vectors.length ?? 0;
+        let activePowerFactor = 1.0;
+        let activeVecIsOverhang = false;
 
         if (
           curBlock.substep === "expose" &&
@@ -2837,6 +2839,8 @@ export const Mlab200RLabWebXR = forwardRef<Mlab200RLabHandle, Mlab200RLabWebXRPr
 
           const v = vecs[activeIdx];
           if (v) {
+            activePowerFactor = v.power_factor ?? 1.0;
+            activeVecIsOverhang = v.zone === "overhang" || activePowerFactor <= 0.82;
             const xMm = v.x0_mm + (v.x1_mm - v.x0_mm) * vecFrac;
             const yMm = v.y0_mm + (v.y1_mm - v.y0_mm) * vecFrac;
 
@@ -2857,7 +2861,10 @@ export const Mlab200RLabWebXR = forwardRef<Mlab200RLabHandle, Mlab200RLabWebXRPr
 
             // 1) Defect-aware metallic sintered weld bead + 3D chevron relief!
             const widthFactor = isLoF ? 0.58 : isKeyhole ? 1.32 : isBalling ? 0.72 : 1.0;
-            const beadR = Math.max(4.5, (cfg.laser.power_w / 180) * 9.5 * widthFactor);
+            const beadR = Math.max(
+              4.5,
+              ((cfg.laser.power_w * activePowerFactor) / 180) * 9.5 * widthFactor
+            );
 
             if (
               !isNoMelt &&
@@ -3024,7 +3031,13 @@ export const Mlab200RLabWebXR = forwardRef<Mlab200RLabHandle, Mlab200RLabWebXRPr
         const isKeyholeNow = curRegime === "keyholing";
         const isNoMeltNow = curRegime === "no_melting";
         if (isLaserOnNow) {
-          const pwrScale = Math.max(0.5, Math.min(1.4, cfg.laser.power_w / 180));
+          const pwrScale = Math.max(
+            0.45,
+            Math.min(1.4, (cfg.laser.power_w * activePowerFactor) / 180)
+          );
+          (laserBeamMesh.material as THREE.MeshBasicMaterial).color.setHex(
+            activeVecIsOverhang ? 0x38bdf8 : 0xffedd5
+          );
           orientCylinder(laserBeamMesh, lensOrigin, pLaser);
           meltSpot.position.copy(pLaser);
           meltSpot.scale.setScalar(

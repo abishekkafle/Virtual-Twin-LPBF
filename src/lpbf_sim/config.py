@@ -93,6 +93,7 @@ class ScanConfig(BaseModel):
         "stripe",
         "island",
         "contour_hatch",
+        "ai_adaptive",
     ] = Field("single_track", description="Scan pattern strategy.")
     include_contour: bool = Field(
         True, description="Include perimeter contour border scan on part slices."

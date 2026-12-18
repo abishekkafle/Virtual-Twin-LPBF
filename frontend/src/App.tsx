@@ -11,9 +11,11 @@ import {
   Play,
   RotateCcw,
   SlidersHorizontal,
+  Sparkles,
   X,
 } from "lucide-react";
 import { api } from "./api";
+import { AiLabDrawer } from "./components/AiLabDrawer";
 import { AnsysStudio } from "./components/AnsysStudio";
 import { DoeProcessMap } from "./components/DoeProcessMap";
 import { DragDropLabTray, type LabDragItem } from "./components/DragDropLabTray";
@@ -47,7 +49,7 @@ import type {
 } from "./types";
 import { formatSci, REGIME_META } from "./utils/colormap";
 
-type DrawerId = "learn" | "experiment" | "thermal" | "doe" | "ansys" | "options" | null;
+type DrawerId = "ai" | "learn" | "experiment" | "thermal" | "doe" | "ansys" | "options" | null;
 
 const DEFAULT_CONFIG: SimulationConfig = {
   name: "mlab200r_lab_experiment",
@@ -732,6 +734,7 @@ export default function App() {
             </button>
             {(
               [
+                ["ai", "AI Adaptive Scan & Bayesian Optimizer", Sparkles],
                 ["learn", "Learn LPBF — University Lab & Missions", GraduationCap],
                 ["experiment", "Experiment & Scan Strategy", Layers],
                 ["thermal", "Thermal Maps", Flame],
@@ -894,6 +897,7 @@ export default function App() {
               aria-label="Scanning Strategy"
               className="rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-medium text-slate-800 focus:border-slate-400 focus:outline-none"
             >
+              <option value="ai_adaptive">AI Adaptive</option>
               <option value="island">Island (CL)</option>
               <option value="meander">Meander</option>
               <option value="stripe">Stripe</option>
@@ -987,17 +991,19 @@ export default function App() {
         <aside className="fixed bottom-22 right-4 top-18 z-30 flex w-[calc(100vw-2rem)] max-w-[430px] flex-col overflow-hidden rounded-2xl border border-slate-900/10 bg-white/92 shadow-2xl shadow-slate-900/15 backdrop-blur-xl sm:right-6">
           <div className="flex items-center justify-between border-b border-slate-200/80 px-4 py-3">
             <h2 className="text-sm font-semibold text-slate-900">
-              {openDrawer === "learn"
-                ? "Learn LPBF — Virtual Lab Curriculum"
-                : openDrawer === "experiment"
-                  ? "Experiment & Scan Strategy"
-                  : openDrawer === "thermal"
-                    ? "Melt-Pool Thermal Inspector"
-                    : openDrawer === "doe"
-                      ? "Process Map (DOE)"
-                      : openDrawer === "ansys"
-                        ? "ANSYS FEA (PyMAPDL / PyAdditive)"
-                        : "Mlab 200R Lab & Process Options"}
+              {openDrawer === "ai"
+                ? "AI Adaptive Scan & Bayesian Optimizer"
+                : openDrawer === "learn"
+                  ? "Learn LPBF — Virtual Lab Curriculum"
+                  : openDrawer === "experiment"
+                    ? "Experiment & Scan Strategy"
+                    : openDrawer === "thermal"
+                      ? "Melt-Pool Thermal Inspector"
+                      : openDrawer === "doe"
+                        ? "Process Map (DOE)"
+                        : openDrawer === "ansys"
+                          ? "ANSYS FEA (PyMAPDL / PyAdditive)"
+                          : "Mlab 200R Lab & Process Options"}
             </h2>
             <button
               onClick={() => setOpenDrawer(null)}
@@ -1008,6 +1014,21 @@ export default function App() {
           </div>
 
           <div className="flex-1 space-y-4 overflow-y-auto p-4 select-text">
+            {openDrawer === "ai" && (
+              <AiLabDrawer
+                config={config}
+                ansysAvailable={Boolean(
+                  env && env.mapdl_executables.length > 0 && env.packages["ansys-mapdl-core"]
+                )}
+                onApplyRecipe={(patch) => {
+                  handleApplyLearnPreset(patch);
+                  showToast("Applied AI recipe to Concept Laser Mlab 200R");
+                }}
+                onInspectFeaResult={handleInspectFeaResult}
+                onOpenExperiment={() => setOpenDrawer("experiment")}
+              />
+            )}
+
             {openDrawer === "learn" && (
               <LearnLpbfDrawer
                 config={config}

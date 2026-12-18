@@ -21,6 +21,10 @@ Full 720p demo video: [docs/media/lpbf_studio_demo.mp4](docs/media/lpbf_studio_d
 | ![Thermal Inspector](docs/media/04_thermal_inspector_calibration.png) | ![ANSYS FEA Studio](docs/media/08_ansys_live_fea_studio.png) |
 | **Power vs. Speed DOE Process Map** | **CLI Matplotlib Process Map** |
 | ![DOE Process Map](docs/media/09_doe_process_map.png) | ![Matplotlib DOE](docs/media/10_matplotlib_doe_process_map.png) |
+| **AI Adaptive Scan and ANSYS A/B Lab** | **Gaussian Process Bayesian Optimizer** |
+| ![AI Adaptive Scan](docs/media/11_ai_adaptive_scan_ab.png) | ![Bayesian Optimizer](docs/media/12_ai_bayesian_optimizer.png) |
+| **AI Downskin Overhang Power Modulation (Layer 7)** | |
+| ![AI Overhang Power Map](docs/media/13_ai_overhang_power_map.png) | |
 
 ## Solver Backends and Physics
 
@@ -40,6 +44,10 @@ Auto-detects local ANSYS 2023 R1 `Additive/additive_cl/additive.exe` (`ThermalSo
 ### 4. Mechanistic Porosity and Lab Calibration
 - Uses the Tang et al. (2017) geometric overlap criterion $(h/W)^2 + (t/D)^2 \le 1$ combined with keyhole instability and Plateau-Rayleigh balling porosity.
 - Includes a metallographic calibration endpoint (`POST /api/calibrate`) that fits effective laser absorptivity $A$ against measured cross-section width and depth $(W, D)$ from Mlab 200R coupons.
+
+### 5. AI Adaptive Scan Strategy and Bayesian Process Optimizer
+- **Physics-informed AI adaptive scanning (`ai_adaptive`):** Compares each sliced layer against the previous solid layer to detect unsupported downskin overhangs, orders islands with a 2D decaying Gaussian thermal-superposition minimax optimizer to avoid interior thermal trapping, and modulates per-vector laser power across downskin overhangs, short turnaround vectors, and preheated regions. Per-segment power modulation couples directly into the live ANSYS MAPDL `BFE,E_CUR,HGEN` volumetric heat source, with a built-in Standard vs. AI Adaptive A/B benchmark (`POST /api/ai/ab-compare` and live ANSYS `POST /api/ansys/ab-jobs`).
+- **Gaussian Process Bayesian optimizer (`POST /api/ai/optimize`):** Pure NumPy and SciPy Matérn-5/2 Gaussian Process surrogate with Expected Improvement acquisition over the Concept Laser Mlab 200R process window (70 to 200 W, 350 to 1750 mm/s, 60 to 120 um hatch). Supports `balanced_density`, `max_productivity`, and `low_stress` objectives with convergence and P-v exploration plots and one-click application to the 3D digital twin.
 
 ## WebXR Digital Twin and Learning Features
 
@@ -116,17 +124,19 @@ src/lpbf_sim/
   config.py                  # Pydantic v2 configuration models
   materials.py               # Thermal, vaporization, and elastoplastic material tables
   parts.py                   # 5 benchmark 3D LPBF parts and layer slicing
-  scan_path.py               # Island, meander, stripe, and contour-hatch generators
+  scan_path.py               # Island, meander, stripe, contour-hatch, and AI adaptive generators
+  ai_scanner.py              # Overhang detection, thermal-superposition ordering, power modulation
+  ai_optimizer.py            # Matern-5/2 Gaussian Process Bayesian process optimizer
   porosity.py                # Tang et al. porosity model and absorptivity fitting
   results.py                 # MeltPoolMetrics, StructuralMetrics, and transient frames
-  jobs.py                    # Async background ANSYS job manager
+  jobs.py                    # Async background ANSYS job and A/B benchmark manager
   doe.py, postprocess.py     # DOE runner and Matplotlib plotting
   api.py, cli.py             # FastAPI backend and Typer CLI
   solvers/
     analytical.py            # Vectorized Eagar-Tsai solver
     pymapdl_solver.py        # Live PyMAPDL (SOLID70/SOLID185) and APDL deck builder
     pyadditive_solver.py     # Live ANSYS Additive Science (additive_cl and gRPC)
-tests/                       # 26 unit, physics, API, and mocked ANSYS tests
+tests/                       # 32 unit, physics, AI, API, and mocked ANSYS tests
 ```
 
 ## License

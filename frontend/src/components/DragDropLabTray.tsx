@@ -39,6 +39,7 @@ export const DRAG_HARDWARE: LabDragItem[] = [
 ];
 
 export const DRAG_STRATEGIES: LabDragItem[] = [
+  { kind: "strategy", strategy: "ai_adaptive", label: "AI Adaptive Scan", sub: "Overhang + thermal AI" },
   { kind: "strategy", strategy: "island", label: "CL Island (67°)", sub: "Chessboard low-stress" },
   { kind: "strategy", strategy: "meander", label: "Bidirectional Meander", sub: "High productivity" },
   { kind: "strategy", strategy: "stripe", label: "Parallel Stripes", sub: "Unidirectional" },

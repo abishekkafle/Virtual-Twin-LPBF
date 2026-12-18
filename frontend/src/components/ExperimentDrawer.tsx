@@ -176,7 +176,9 @@ export const ExperimentDrawer: React.FC<ExperimentDrawerProps> = ({
                 Scan Strategy — Layer {layer.layer_index + 1} / {experiment.num_layers}
               </div>
               <div className="text-[11px] text-slate-500 tabular-nums">
-                {experiment.strategy === "island"
+                {experiment.strategy === "ai_adaptive"
+                  ? "AI Adaptive Thermal + Overhang Control"
+                  : experiment.strategy === "island"
                   ? "Concept Laser Chessboard Islands"
                   : experiment.strategy === "stripe"
                   ? "Parallel Stripes"
@@ -250,17 +252,34 @@ export const ExperimentDrawer: React.FC<ExperimentDrawerProps> = ({
               );
             })}
 
-            {/* Every Scan Vector Color-Coded by Contour vs Island/Stripe */}
+            {/* Every Scan Vector Color-Coded by AI Power Zone or Contour vs Island/Stripe */}
             {layer.vectors.map((v, i) => {
               const isLiveLayer =
                 telemetry.stage === "BUILD" && telemetry.currentLayer - 1 === layer.layer_index;
               const isLiveCursor = isLiveLayer && telemetry.vectorIndex === i + 1;
-              const strokeColor =
-                isLiveCursor
-                  ? "#ea580c"
-                  : v.vector_type === "contour"
-                  ? "#0284c7"
-                  : ISLAND_PALETTE[(Math.max(1, v.island_id) - 1) % ISLAND_PALETTE.length];
+              let strokeColor: string;
+              if (isLiveCursor) {
+                strokeColor = "#ea580c";
+              } else if (experiment.strategy === "ai_adaptive") {
+                if (v.zone === "overhang" || (v.power_factor !== undefined && v.power_factor <= 0.8)) {
+                  strokeColor = "#0284c7"; // Cool blue: attenuated overhang power
+                } else if (
+                  v.zone === "edge_short" ||
+                  v.zone === "preheat_comp" ||
+                  (v.power_factor !== undefined && v.power_factor < 0.94)
+                ) {
+                  strokeColor = "#0d9488"; // Teal: thermal / short-vector compensation
+                } else if (v.vector_type === "contour") {
+                  strokeColor = "#6366f1";
+                } else {
+                  strokeColor = "#ea580c"; // Nominal full-power core
+                }
+              } else {
+                strokeColor =
+                  v.vector_type === "contour"
+                    ? "#0284c7"
+                    : ISLAND_PALETTE[(Math.max(1, v.island_id) - 1) % ISLAND_PALETTE.length];
+              }
 
               return (
                 <line
@@ -273,21 +292,60 @@ export const ExperimentDrawer: React.FC<ExperimentDrawerProps> = ({
                   strokeWidth={isLiveCursor ? 2.6 : v.vector_type === "contour" ? 1.8 : 1.25}
                   strokeLinecap="round"
                   opacity={isLiveLayer && telemetry.vectorIndex > 0 && i >= telemetry.vectorIndex ? 0.25 : 0.92}
-                />
+                >
+                  {v.power_w !== undefined && (
+                    <title>
+                      {`Vector #${v.index + 1} (${v.zone ?? v.vector_type}): ${v.power_w.toFixed(1)} W (${Math.round((v.power_factor ?? 1) * 100)}%)`}
+                    </title>
+                  )}
+                </line>
               );
             })}
           </svg>
 
-          <div className="flex flex-wrap items-center justify-center gap-3 text-[10.5px] text-slate-500">
-            <span className="inline-flex items-center gap-1">
-              <span className="h-0.5 w-3 bg-sky-600" />
-              Contour Border
-            </span>
-            <span className="inline-flex items-center gap-1">
-              <span className="h-0.5 w-3 bg-orange-600" />
-              Infill / Islands (color = scan order)
-            </span>
-          </div>
+          {experiment.strategy === "ai_adaptive" ? (
+            <div className="space-y-1.5">
+              <div className="flex flex-wrap items-center justify-center gap-3 text-[10.5px] text-slate-500">
+                <span className="inline-flex items-center gap-1">
+                  <span className="h-0.5 w-3 bg-sky-600" />
+                  Overhang Attenuated
+                </span>
+                <span className="inline-flex items-center gap-1">
+                  <span className="h-0.5 w-3 bg-teal-600" />
+                  Thermal / Edge Trim
+                </span>
+                <span className="inline-flex items-center gap-1">
+                  <span className="h-0.5 w-3 bg-orange-600" />
+                  Full Core Power
+                </span>
+              </div>
+              {experiment.ai_summary && (
+                <div className="flex items-center justify-between rounded-lg border border-sky-200/80 bg-sky-50/70 px-2.5 py-1.5 text-[10.5px] text-sky-900 tabular-nums">
+                  <span>
+                    Power: <strong>{experiment.ai_summary.min_power_w.toFixed(0)}-
+                    {experiment.ai_summary.max_power_w.toFixed(0)} W</strong>
+                  </span>
+                  <span>
+                    Hotspots: <strong>-{experiment.ai_summary.hotspot_reduction_pct.toFixed(0)}%</strong>
+                  </span>
+                  <span>
+                    Overhang: <strong>{experiment.ai_summary.overhang_vector_count} vecs</strong>
+                  </span>
+                </div>
+              )}
+            </div>
+          ) : (
+            <div className="flex flex-wrap items-center justify-center gap-3 text-[10.5px] text-slate-500">
+              <span className="inline-flex items-center gap-1">
+                <span className="h-0.5 w-3 bg-sky-600" />
+                Contour Border
+              </span>
+              <span className="inline-flex items-center gap-1">
+                <span className="h-0.5 w-3 bg-orange-600" />
+                Infill / Islands (color = scan order)
+              </span>
+            </div>
+          )}
         </div>
       )}
 

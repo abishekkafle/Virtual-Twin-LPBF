@@ -17,7 +17,14 @@ from typing import Any
 
 import numpy as np
 
+from lpbf_sim.ai_scanner import (
+    classify_vector_overhang,
+    compute_modulated_vector_power,
+    optimize_thermal_sequence,
+    plan_ai_mesoscale_tracks,
+)
 from lpbf_sim.config import SimulationConfig
+from lpbf_sim.materials import MaterialLibrary
 from lpbf_sim.parts import (
     PART_CATALOG,
     LayerSlice,
@@ -167,6 +174,7 @@ def generate_scan_path(config: SimulationConfig) -> ScanPath:
         angle: float,
         vec_type: str = "infill",
         island_id: int = 0,
+        seg_power_w: float | None = None,
     ) -> None:
         nonlocal current_time
         x0, y0 = _rotate_xy(p0_xy[0], p0_xy[1], cx, cy, angle)
@@ -188,7 +196,7 @@ def generate_scan_path(config: SimulationConfig) -> ScanPath:
                 start_time_s=current_time,
                 end_time_s=current_time + seg_duration,
                 laser_on=True,
-                power_w=laser.power_w,
+                power_w=laser.power_w if seg_power_w is None else seg_power_w,
                 vector_type=vec_type,
                 island_id=island_id,
             )
@@ -248,6 +256,22 @@ def generate_scan_path(config: SimulationConfig) -> ScanPath:
                     )
                     track_counter += 1
                     _append_dwell(layer, track_counter, dwell_s)
+        elif scan.strategy == "ai_adaptive":
+            ai_tracks, _ = plan_ai_mesoscale_tracks(config)
+            for idx_rank, (orig_idx, x0, y0, x1, y1, p_mod, zone) in enumerate(ai_tracks):
+                _append_vector(
+                    layer,
+                    idx_rank,
+                    (x0, y0),
+                    (x1, y1),
+                    z_top,
+                    angle,
+                    vec_type=zone,
+                    island_id=orig_idx + 1,
+                    seg_power_w=p_mod,
+                )
+                if idx_rank < len(ai_tracks) - 1:
+                    _append_dwell(layer, idx_rank, dwell_s)
         else:
             track_counter = 0
             if scan.strategy == "contour_hatch":
@@ -366,14 +390,32 @@ def generate_part_experiment(config: SimulationConfig) -> dict[str, Any]:
     speed_mm_s = config.laser.scan_speed_mm_s
     power_w = config.laser.power_w
     rotation_step = config.scan.layer_rotation_deg
+    material = MaterialLibrary.get(config.material)
+    t_ref = 0.5 * (config.process.preheat_temp_k + material.liquidus_temp_k)
+    alpha_mm2_s = (
+        material.conductivity(t_ref) / (material.density_kg_m3 * material.specific_heat(t_ref))
+    ) * 1e6
+    temp_budget_k = max(material.liquidus_temp_k - config.process.preheat_temp_k, 400.0)
 
     layers_out: list[dict[str, Any]] = []
     total_vectors = 0
     total_scan_length_mm = 0.0
     total_island_count = 0
 
+    ai_all_powers: list[float] = []
+    ai_overhang_vectors = 0
+    ai_short_edge_vectors = 0
+    ai_preheat_comp_vectors = 0
+    ai_hotspot_reductions: list[float] = []
+    ai_uniformity_gains: list[float] = []
+    ai_base_peaks: list[float] = []
+    ai_opt_peaks: list[float] = []
+    ai_base_stds: list[float] = []
+    ai_opt_stds: list[float] = []
+
     for slc in slices:
         layer_idx = slc.layer_index
+        prev_slc = slices[layer_idx - 1] if layer_idx > 0 else None
         angle_deg = (layer_idx * rotation_step) % 180.0
         vectors: list[dict[str, Any]] = []
         vec_idx = 0
@@ -386,8 +428,22 @@ def generate_part_experiment(config: SimulationConfig) -> dict[str, Any]:
                     seg_len = math.hypot(p1[0] - p0[0], p1[1] - p0[1])
                     if seg_len < 0.05:
                         continue
-                    vectors.append(
-                        {
+                    if strategy == "ai_adaptive":
+                        ovh = classify_vector_overhang(
+                            part_id, p0[0], p0[1], p1[0], p1[1], cx, cy, prev_slc
+                        )
+                        p_mod, p_fac, zone = compute_modulated_vector_power(
+                            nominal_power_w=power_w,
+                            overhang_fraction=ovh,
+                            vector_length_mm=seg_len,
+                            predicted_preheat_k=0.0,
+                            liquidus_minus_preheat_k=temp_budget_k,
+                            is_contour=True,
+                        )
+                        ai_all_powers.append(p_mod)
+                        if ovh >= 0.35:
+                            ai_overhang_vectors += 1
+                        vec_dict: dict[str, Any] = {
                             "index": vec_idx,
                             "x0_mm": round(p0[0], 3),
                             "y0_mm": round(p0[1], 3),
@@ -396,15 +452,133 @@ def generate_part_experiment(config: SimulationConfig) -> dict[str, Any]:
                             "vector_type": "contour",
                             "island_id": 0,
                             "length_mm": round(seg_len, 3),
+                            "power_w": p_mod,
+                            "power_factor": p_fac,
+                            "overhang_fraction": round(ovh, 2),
+                            "zone": zone,
                         }
-                    )
+                    else:
+                        vec_dict = {
+                            "index": vec_idx,
+                            "x0_mm": round(p0[0], 3),
+                            "y0_mm": round(p0[1], 3),
+                            "x1_mm": round(p1[0], 3),
+                            "y1_mm": round(p1[1], 3),
+                            "vector_type": "contour",
+                            "island_id": 0,
+                            "length_mm": round(seg_len, 3),
+                            "power_w": round(power_w, 2),
+                            "power_factor": 1.0,
+                            "zone": "contour",
+                        }
+                    vectors.append(vec_dict)
                     vec_idx += 1
                     total_scan_length_mm += seg_len
 
         # 2) Infill Strategy Generation
         span = math.hypot(spec.footprint_x_mm, spec.footprint_y_mm) * 0.55
 
-        if strategy == "island":
+        if strategy == "ai_adaptive":
+            # Physics-Informed AI Adaptive Scan Strategy:
+            # 1. Partition into shifted micro-islands
+            # 2. Sequence islands via 2D decaying Gaussian thermal-superposition lookahead
+            # 3. Modulate per-vector laser power for overhangs, short edges & local preheat
+            max_span = max(spec.footprint_x_mm, spec.footprint_y_mm)
+            island_mm = max(2.2, min(config.scan.island_size_mm, max_span / 2.6))
+            nx_isl = max(2, math.ceil(spec.footprint_x_mm / island_mm))
+            ny_isl = max(2, math.ceil(spec.footprint_y_mm / island_mm))
+            x_origin = cx - (nx_isl * island_mm) * 0.5
+            y_origin = cy - (ny_isl * island_mm) * 0.5
+            shift = ((layer_idx % 3) - 1) * (island_mm * 0.18)
+
+            candidate_islands: list[
+                tuple[tuple[float, float], list[tuple[tuple[float, float], tuple[float, float]]]]
+            ] = []
+            for iy in range(ny_isl):
+                for ix in range(nx_isl):
+                    bx0 = x_origin + ix * island_mm + shift
+                    by0 = y_origin + iy * island_mm + shift
+                    icx, icy = bx0 + 0.5 * island_mm, by0 + 0.5 * island_mm
+                    isl_angle = (angle_deg + (90.0 if (ix + iy) % 2 == 1 else 0.0)) % 180.0
+                    n_lines = max(2, int(round(island_mm / visual_hatch_mm)))
+                    isl_segs: list[tuple[tuple[float, float], tuple[float, float]]] = []
+                    for line_i in range(n_lines):
+                        offset = -island_mm * 0.45 + (line_i + 0.5) * (island_mm * 0.9 / n_lines)
+                        reverse = line_i % 2 == 1
+                        lx0 = icx + (island_mm * 0.5 if reverse else -island_mm * 0.5)
+                        lx1 = icx + (-island_mm * 0.5 if reverse else island_mm * 0.5)
+                        ly = icy + offset
+                        rx0, ry0 = _rotate_xy(lx0, ly, icx, icy, isl_angle)
+                        rx1, ry1 = _rotate_xy(lx1, ly, icx, icy, isl_angle)
+                        isl_segs.extend(
+                            _clip_line_to_slice(part_id, rx0, ry0, rx1, ry1, cx, cy, slc, 36)
+                        )
+                    if isl_segs:
+                        candidate_islands.append(((icx, icy), isl_segs))
+
+            centers_xy = [item[0] for item in candidate_islands]
+            opt_order, opt_preheats, th_stats = optimize_thermal_sequence(
+                centers_xy_mm=centers_xy,
+                thermal_diffusivity_mm2_s=alpha_mm2_s,
+                nominal_dt_s=max(0.004, (island_mm * 3.0) / max(speed_mm_s, 100.0)),
+                characteristic_rise_k=175.0,
+                sigma0_mm=max(1.8, island_mm * 0.85),
+            )
+            if len(candidate_islands) > 1:
+                ai_hotspot_reductions.append(th_stats.hotspot_reduction_pct)
+                ai_uniformity_gains.append(th_stats.uniformity_gain_pct)
+                ai_base_peaks.append(th_stats.baseline_peak_preheat_k)
+                ai_opt_peaks.append(th_stats.ai_peak_preheat_k)
+                ai_base_stds.append(th_stats.baseline_preheat_std_k)
+                ai_opt_stds.append(th_stats.ai_preheat_std_k)
+
+            short_thresh = max(1.6, island_mm * 0.55)
+            for visit_rank, isl_idx in enumerate(opt_order, start=1):
+                _, isl_segs = candidate_islands[isl_idx]
+                local_preheat_k = opt_preheats[visit_rank - 1]
+                for p0, p1 in isl_segs:
+                    seg_len = math.hypot(p1[0] - p0[0], p1[1] - p0[1])
+                    ovh = classify_vector_overhang(
+                        part_id, p0[0], p0[1], p1[0], p1[1], cx, cy, prev_slc
+                    )
+                    p_mod, p_fac, zone = compute_modulated_vector_power(
+                        nominal_power_w=power_w,
+                        overhang_fraction=ovh,
+                        vector_length_mm=seg_len,
+                        predicted_preheat_k=local_preheat_k,
+                        liquidus_minus_preheat_k=temp_budget_k,
+                        short_vector_threshold_mm=short_thresh,
+                        is_contour=False,
+                    )
+                    ai_all_powers.append(p_mod)
+                    if zone == "overhang":
+                        ai_overhang_vectors += 1
+                    elif zone == "edge_short":
+                        ai_short_edge_vectors += 1
+                    elif zone == "preheat_comp":
+                        ai_preheat_comp_vectors += 1
+                    vectors.append(
+                        {
+                            "index": vec_idx,
+                            "x0_mm": round(p0[0], 3),
+                            "y0_mm": round(p0[1], 3),
+                            "x1_mm": round(p1[0], 3),
+                            "y1_mm": round(p1[1], 3),
+                            "vector_type": "infill",
+                            "island_id": visit_rank,
+                            "length_mm": round(seg_len, 3),
+                            "power_w": p_mod,
+                            "power_factor": p_fac,
+                            "overhang_fraction": round(ovh, 2),
+                            "predicted_preheat_k": round(local_preheat_k, 1),
+                            "zone": zone,
+                        }
+                    )
+                    vec_idx += 1
+                    total_scan_length_mm += seg_len
+            total_island_count += len(candidate_islands)
+
+        elif strategy == "island":
             # Concept Laser patented LaserCUSING® Chessboard Island Scanning!
             max_span = max(spec.footprint_x_mm, spec.footprint_y_mm)
             island_mm = max(2.5, min(config.scan.island_size_mm, max_span / 2.2))
@@ -554,7 +728,42 @@ def generate_part_experiment(config: SimulationConfig) -> dict[str, Any]:
     recoat_time_s = num_layers * 6.5  # High-speed bidirectional EOS M 300-4 recoater
     purge_and_preheat_s = 180.0
     total_build_time_s = purge_and_preheat_s + lasing_time_s + recoat_time_s
-    total_energy_kj = (power_w * (real_scan_length_mm / max(speed_mm_s, 1.0))) / 1000.0
+    effective_mean_power_w = (
+        float(np.mean(ai_all_powers)) if (strategy == "ai_adaptive" and ai_all_powers) else power_w
+    )
+    total_energy_kj = (
+        effective_mean_power_w * (real_scan_length_mm / max(speed_mm_s, 1.0))
+    ) / 1000.0
+
+    ai_summary: dict[str, Any] | None = None
+    if strategy == "ai_adaptive":
+        ai_summary = {
+            "enabled": True,
+            "nominal_power_w": round(power_w, 2),
+            "mean_power_w": round(effective_mean_power_w, 2),
+            "min_power_w": round(min(ai_all_powers), 2) if ai_all_powers else round(power_w, 2),
+            "max_power_w": round(max(ai_all_powers), 2) if ai_all_powers else round(power_w, 2),
+            "overhang_vector_count": ai_overhang_vectors,
+            "overhang_vector_pct": round(
+                100.0 * ai_overhang_vectors / max(1, total_vectors), 1
+            ),
+            "short_edge_vector_count": ai_short_edge_vectors,
+            "preheat_comp_vector_count": ai_preheat_comp_vectors,
+            "hotspot_reduction_pct": (
+                round(float(np.mean(ai_hotspot_reductions)), 1) if ai_hotspot_reductions else 0.0
+            ),
+            "uniformity_gain_pct": (
+                round(float(np.mean(ai_uniformity_gains)), 1) if ai_uniformity_gains else 0.0
+            ),
+            "baseline_peak_preheat_k": (
+                round(float(np.mean(ai_base_peaks)), 1) if ai_base_peaks else 0.0
+            ),
+            "ai_peak_preheat_k": round(float(np.mean(ai_opt_peaks)), 1) if ai_opt_peaks else 0.0,
+            "baseline_preheat_std_k": (
+                round(float(np.mean(ai_base_stds)), 1) if ai_base_stds else 0.0
+            ),
+            "ai_preheat_std_k": round(float(np.mean(ai_opt_stds)), 1) if ai_opt_stds else 0.0,
+        }
 
     return {
         "part": {
@@ -578,5 +787,6 @@ def generate_part_experiment(config: SimulationConfig) -> dict[str, Any]:
         "estimated_lasing_time_s": round(lasing_time_s, 2),
         "estimated_total_build_time_min": round(total_build_time_s / 60.0, 2),
         "estimated_energy_kj": round(total_energy_kj, 3),
+        "ai_summary": ai_summary,
         "layers": layers_out,
     }
