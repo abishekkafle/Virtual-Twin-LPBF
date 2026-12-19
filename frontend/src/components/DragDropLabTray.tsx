@@ -23,6 +23,7 @@ export const DRAG_POWDERS: LabDragItem[] = [
 ];
 
 export const DRAG_PARTS: LabDragItem[] = [
+  { kind: "part", partId: "custom_stl", label: "Aerospace Bracket .STL", sub: "Real 3D CAD slicer" },
   { kind: "part", partId: "overhang_bridge", label: "Overhang Bridge", sub: "Stress & curl test" },
   { kind: "part", partId: "density_cube", label: "Density Cube", sub: "10×10×10 mm" },
   { kind: "part", partId: "tensile_bar", label: "ASTM Tensile Bar", sub: "Dog-bone E8" },
@@ -147,9 +148,9 @@ export const DragDropLabTray: React.FC<DragDropLabTrayProps> = ({
         </div>
 
         <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50/80 p-2 text-[10.5px] leading-relaxed text-slate-500">
-          Tip: You can also drag a local <strong>.yaml</strong> config file from your desktop
-          directly onto the 3D lab, or grab &amp; drag the <strong>drawer, door, or recoater blade</strong>{" "}
-          in 3D!
+          Tip: Drag any local <strong>.stl</strong> CAD part or <strong>.yaml</strong> config from
+          your desktop directly onto the 3D lab, or grab &amp; drag the{" "}
+          <strong>drawer, door, or recoater blade</strong> in 3D!
         </div>
       </div>
     </aside>

@@ -5,7 +5,8 @@ export type PartGeometryId =
   | "tensile_bar"
   | "overhang_bridge"
   | "hollow_cylinder"
-  | "single_pad";
+  | "single_pad"
+  | "custom_stl";
 export type ScanStrategy =
   | "single_track"
   | "raster"
@@ -60,6 +61,7 @@ export interface SimulationConfig {
   };
   scan: {
     part_geometry: PartGeometryId;
+    custom_stl_id?: string | null;
     strategy: ScanStrategy;
     include_contour: boolean;
     island_size_mm: number;
@@ -197,8 +199,35 @@ export interface AiScanSummaryDTO {
   ai_preheat_std_k: number;
 }
 
+export interface StlSummaryDTO {
+  stl_id: string;
+  filename: string;
+  name: string;
+  footprint_x_mm: number;
+  footprint_y_mm: number;
+  height_mm: number;
+  triangle_count: number;
+  volume_mm3: number;
+  surface_area_mm2: number;
+  overhang_area_mm2: number;
+  overhang_area_pct: number;
+  scale_applied: number;
+  fits_modules: {
+    "50x50x80": boolean;
+    "70x70x80": boolean;
+    "100x100x100": boolean;
+  };
+}
+
+export interface StlMeshDTO {
+  summary: StlSummaryDTO;
+  triangle_count_rendered: number;
+  positions_mm: number[];
+  overhang_flags: number[];
+}
+
 export interface ExperimentPlanDTO {
-  part: PartSpecDTO & { plate_size_mm: number };
+  part: PartSpecDTO & { plate_size_mm: number; stl_summary?: StlSummaryDTO | null };
   strategy: ScanStrategy;
   num_lasers?: 1 | 2 | 4;
   include_contour: boolean;

@@ -12,6 +12,7 @@ PartGeometryId = Literal[
     "overhang_bridge",
     "hollow_cylinder",
     "single_pad",
+    "custom_stl",
 ]
 
 
@@ -169,6 +170,10 @@ def point_in_part_slice(
     loops: tuple[tuple[tuple[float, float], ...], ...],
 ) -> bool:
     """Check whether (x, y) lies inside the solid material of a sliced layer."""
+    if part_id == "custom_stl":
+        # Even-odd parity supports arbitrary multi-island slices and internal holes/bores
+        hits = sum(1 for loop in loops if point_in_polygon(x, y, loop))
+        return (hits % 2) == 1
     if part_id == "hollow_cylinder":
         # Outer circle minus inner bore
         r_outer = PART_CATALOG[part_id].footprint_x_mm * 0.5

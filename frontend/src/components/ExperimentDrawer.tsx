@@ -1,6 +1,6 @@
-import React, { useEffect, useState } from "react";
-import { Eye, Play } from "lucide-react";
-import type { ExperimentPlanDTO, ProcessStage } from "../types";
+import React, { useEffect, useRef, useState } from "react";
+import { Box, CheckCircle2, Eye, Play, RotateCw, Sparkles, Upload } from "lucide-react";
+import type { ExperimentPlanDTO, ProcessStage, ScanStrategy } from "../types";
 import type { LiveProcessTelemetry } from "./Mlab200RLabWebXR";
 
 interface ExperimentDrawerProps {
@@ -8,10 +8,15 @@ interface ExperimentDrawerProps {
   telemetry: LiveProcessTelemetry;
   playbackSpeed: number;
   depowderPreview: boolean;
+  stlUploading?: boolean;
   onPlaybackSpeedChange: (speed: number) => void;
   onDepowderPreviewChange: (enabled: boolean) => void;
   onJumpToStage: (stage: "PURGE" | "PREHEAT" | "BUILD" | "COOLDOWN" | "DEPOWDER") => void;
   onJumpToLayer: (layerIndex: number) => void;
+  onUploadStlFile?: (file: File) => void;
+  onLoadSampleStl?: () => void;
+  onRotateStl?: (axis: "x" | "y" | "z") => void;
+  onSelectStrategy?: (strategy: ScanStrategy) => void;
 }
 
 const STAGES: { id: "PURGE" | "PREHEAT" | "BUILD" | "COOLDOWN" | "DEPOWDER"; label: string }[] = [
@@ -57,11 +62,17 @@ export const ExperimentDrawer: React.FC<ExperimentDrawerProps> = ({
   telemetry,
   playbackSpeed,
   depowderPreview,
+  stlUploading = false,
   onPlaybackSpeedChange,
   onDepowderPreviewChange,
   onJumpToStage,
   onJumpToLayer,
+  onUploadStlFile,
+  onLoadSampleStl,
+  onRotateStl,
+  onSelectStrategy,
 }) => {
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [inspectLayerIdx, setInspectLayerIdx] = useState<number>(0);
   const [followLiveLayer, setFollowLiveLayer] = useState<boolean>(true);
 
@@ -100,6 +111,132 @@ export const ExperimentDrawer: React.FC<ExperimentDrawerProps> = ({
         <p className="mt-0.5 text-[11px] leading-relaxed text-slate-500">
           {experiment.part.description}
         </p>
+      </div>
+
+      {/* Custom .STL CAD Upload & Real 3D Slicer Card */}
+      <div className="space-y-2 rounded-xl border border-slate-200/80 bg-white p-3">
+        <div className="flex items-center justify-between gap-2">
+          <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+            <Box className="h-3.5 w-3.5 text-orange-600" />
+            Custom .STL CAD Slicer
+          </span>
+          <div className="flex items-center gap-1.5">
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept=".stl"
+              className="hidden"
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                if (f && onUploadStlFile) onUploadStlFile(f);
+                e.currentTarget.value = "";
+              }}
+            />
+            <button
+              disabled={stlUploading}
+              onClick={() => fileInputRef.current?.click()}
+              className="inline-flex items-center gap-1 rounded-lg bg-slate-900 px-2.5 py-1 text-[11px] font-medium text-white hover:bg-slate-800 disabled:bg-slate-300"
+            >
+              <Upload className="h-3 w-3" />
+              {stlUploading ? "Slicing..." : "Upload .STL"}
+            </button>
+            {onLoadSampleStl && (
+              <button
+                disabled={stlUploading}
+                onClick={onLoadSampleStl}
+                className="rounded-lg border border-slate-200 bg-slate-50 px-2 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-100"
+                title="Load built-in Aerospace Overhang Bracket STL with internal bore"
+              >
+                Sample CAD
+              </button>
+            )}
+          </div>
+        </div>
+
+        {experiment.part.stl_summary ? (
+          <div className="space-y-2 rounded-lg border border-slate-200/80 bg-slate-50/90 p-2.5">
+            <div className="grid grid-cols-3 gap-1.5 text-[10.5px] tabular-nums">
+              <div className="rounded-md bg-white px-2 py-1">
+                <div className="text-slate-400">Triangles</div>
+                <div className="font-semibold text-slate-900">
+                  {experiment.part.stl_summary.triangle_count.toLocaleString()}
+                </div>
+              </div>
+              <div className="rounded-md bg-white px-2 py-1">
+                <div className="text-slate-400">Volume</div>
+                <div className="font-semibold text-slate-900">
+                  {experiment.part.stl_summary.volume_mm3.toFixed(0)} mm³
+                </div>
+              </div>
+              <div className="rounded-md bg-white px-2 py-1">
+                <div className="text-slate-400">Overhangs</div>
+                <div
+                  className={`font-semibold ${
+                    experiment.part.stl_summary.overhang_area_pct > 2
+                      ? "text-orange-600"
+                      : "text-emerald-700"
+                  }`}
+                >
+                  {experiment.part.stl_summary.overhang_area_pct.toFixed(1)}%
+                </div>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-1.5">
+              <div className="flex items-center gap-1 text-[10px]">
+                {(["50x50x80", "70x70x80", "100x100x100"] as const).map((mod) => {
+                  const fits = experiment.part.stl_summary?.fits_modules[mod];
+                  return (
+                    <span
+                      key={mod}
+                      className={`inline-flex items-center gap-0.5 rounded-full border px-1.5 py-0.5 font-medium ${
+                        fits
+                          ? "border-emerald-200 bg-emerald-50 text-emerald-700"
+                          : "border-slate-200 bg-white text-slate-400 line-through"
+                      }`}
+                    >
+                      {fits && <CheckCircle2 className="h-2.5 w-2.5" />}
+                      {mod.split("x")[0]}mm
+                    </span>
+                  );
+                })}
+              </div>
+
+              {onRotateStl && (
+                <div className="flex items-center gap-1">
+                  {(["x", "y", "z"] as const).map((axis) => (
+                    <button
+                      key={axis}
+                      onClick={() => onRotateStl(axis)}
+                      className="inline-flex items-center gap-0.5 rounded border border-slate-200 bg-white px-1.5 py-0.5 text-[10px] font-medium text-slate-600 hover:bg-slate-100"
+                      title={`Rotate STL +90 deg around ${axis.toUpperCase()}`}
+                    >
+                      <RotateCw className="h-2.5 w-2.5" />
+                      {axis.toUpperCase()}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {experiment.part.stl_summary.overhang_area_pct > 1.5 &&
+              experiment.strategy !== "ai_adaptive" &&
+              onSelectStrategy && (
+                <button
+                  onClick={() => onSelectStrategy("ai_adaptive")}
+                  className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-orange-200 bg-orange-50 px-2.5 py-1 text-[11px] font-semibold text-orange-800 hover:bg-orange-100"
+                >
+                  <Sparkles className="h-3 w-3" />
+                  Downskin overhangs detected — Switch to AI Adaptive Scan
+                </button>
+              )}
+          </div>
+        ) : (
+          <p className="text-[10.5px] text-slate-400">
+            Drop any binary or ASCII <strong>.stl</strong> CAD file onto the 3D Mlab 200R or click{" "}
+            <strong>Sample CAD</strong> to slice real geometry with overhang detection.
+          </p>
+        )}
       </div>
 
       {/* Interactive 5-Stage Process Stepper */}
@@ -237,20 +374,24 @@ export const ExperimentDrawer: React.FC<ExperimentDrawerProps> = ({
               rx={4}
             />
 
-            {/* Part Slice Silhouette Fill */}
-            {layer.contour_loops.map((loop, idx) => {
-              const pts = loop.map(([x, y]) => `${sx(x).toFixed(1)},${sy(y).toFixed(1)}`).join(" ");
-              const isInnerBore = experiment.part.id === "hollow_cylinder" && idx === 1;
-              return (
-                <polygon
-                  key={idx}
-                  points={pts}
-                  fill={isInnerBore ? "#ffffff" : "#f1f5f9"}
-                  stroke="#cbd5e1"
-                  strokeWidth={1}
-                />
-              );
-            })}
+            {/* Part Slice Silhouette Fill (evenodd rule cuts internal CAD holes cleanly!) */}
+            {layer.contour_loops.length > 0 && (
+              <path
+                d={layer.contour_loops
+                  .filter((loop) => loop.length >= 3)
+                  .map(
+                    (loop) =>
+                      "M " +
+                      loop.map(([x, y]) => `${sx(x).toFixed(1)} ${sy(y).toFixed(1)}`).join(" L ") +
+                      " Z"
+                  )
+                  .join(" ")}
+                fill="#f1f5f9"
+                fillRule="evenodd"
+                stroke="#cbd5e1"
+                strokeWidth={1}
+              />
+            )}
 
             {/* Every Scan Vector Color-Coded by AI Power Zone or Contour vs Island/Stripe */}
             {layer.vectors.map((v, i) => {

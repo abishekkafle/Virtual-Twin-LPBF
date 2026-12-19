@@ -353,7 +353,7 @@ def plan_ai_mesoscale_tracks(
         sigma0_mm=max(0.18, 2.5 * proc.hatch_spacing_um * 1e-3),
     )
 
-    is_overhang_part = scan.part_geometry == "overhang_bridge"
+    is_overhang_part = scan.part_geometry in ("overhang_bridge", "custom_stl")
     temp_budget = max(material.liquidus_temp_k - proc.preheat_temp_k, 400.0)
     tracks: list[tuple[int, float, float, float, float, float, str]] = []
     powers: list[float] = []

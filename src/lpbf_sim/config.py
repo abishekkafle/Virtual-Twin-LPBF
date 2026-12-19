@@ -85,7 +85,11 @@ class ScanConfig(BaseModel):
         "overhang_bridge",
         "hollow_cylinder",
         "single_pad",
+        "custom_stl",
     ] = Field("density_cube", description="Benchmark 3D part geometry to slice and build.")
+    custom_stl_id: str | None = Field(
+        None, description="Uploaded custom STL identifier when part_geometry is 'custom_stl'."
+    )
     strategy: Literal[
         "single_track",
         "raster",

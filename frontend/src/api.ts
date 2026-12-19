@@ -12,6 +12,8 @@ import type {
   PresetDTO,
   SimulationConfig,
   SimulationResponse,
+  StlMeshDTO,
+  StlSummaryDTO,
 } from "./types";
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
@@ -105,4 +107,49 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ config, baseline_strategy }),
     }),
+  uploadStl: async (
+    file: File | Blob,
+    opts: {
+      filename?: string;
+      auto_fit_module?: string;
+      scale?: number;
+      rot_x?: number;
+      rot_y?: number;
+      rot_z?: number;
+    } = {}
+  ): Promise<StlSummaryDTO> => {
+    const params = new URLSearchParams();
+    params.set("filename", opts.filename ?? (file instanceof File ? file.name : "custom_part.stl"));
+    if (opts.auto_fit_module) params.set("auto_fit_module", opts.auto_fit_module);
+    if (opts.scale !== undefined) params.set("scale", String(opts.scale));
+    if (opts.rot_x !== undefined) params.set("rot_x", String(opts.rot_x));
+    if (opts.rot_y !== undefined) params.set("rot_y", String(opts.rot_y));
+    if (opts.rot_z !== undefined) params.set("rot_z", String(opts.rot_z));
+
+    const res = await fetch(`/api/stl/upload?${params.toString()}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/octet-stream" },
+      body: file,
+    });
+    if (!res.ok) {
+      let detail = `HTTP ${res.status}`;
+      try {
+        const body = await res.json();
+        if (typeof body?.detail === "string") detail = body.detail;
+      } catch {
+        // ignore
+      }
+      throw new Error(detail);
+    }
+    return (await res.json()) as StlSummaryDTO;
+  },
+  loadSampleStl: (opts: { auto_fit_module?: string; rot_x?: number; rot_y?: number; rot_z?: number } = {}) => {
+    const params = new URLSearchParams();
+    if (opts.auto_fit_module) params.set("auto_fit_module", opts.auto_fit_module);
+    if (opts.rot_x !== undefined) params.set("rot_x", String(opts.rot_x));
+    if (opts.rot_y !== undefined) params.set("rot_y", String(opts.rot_y));
+    if (opts.rot_z !== undefined) params.set("rot_z", String(opts.rot_z));
+    return request<StlSummaryDTO>(`/api/stl/sample?${params.toString()}`, { method: "POST" });
+  },
+  getStlMesh: (stlId: string) => request<StlMeshDTO>(`/api/stl/${stlId}/mesh`),
 };

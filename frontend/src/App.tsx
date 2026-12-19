@@ -46,6 +46,7 @@ import type {
   ScanStrategy,
   SimulationConfig,
   SimulationResponse,
+  StlMeshDTO,
 } from "./types";
 import { formatSci, REGIME_META } from "./utils/colormap";
 
@@ -172,6 +173,10 @@ export default function App() {
   const [materials, setMaterials] = useState<MaterialDTO[]>([]);
   const [parts, setParts] = useState<PartSpecDTO[]>([]);
   const [simResult, setSimResult] = useState<SimulationResponse | null>(null);
+  const [customStlMesh, setCustomStlMesh] = useState<StlMeshDTO | null>(null);
+  const [stlUploading, setStlUploading] = useState<boolean>(false);
+  const stlSourceRef = useRef<File | "sample" | null>(null);
+  const stlRotRef = useRef<{ x: number; y: number; z: number }>({ x: 0, y: 0, z: 0 });
 
   const [ansysJob, setAnsysJob] = useState<AnsysJobDTO | null>(null);
   const [ansysResult, setAnsysResult] = useState<AnsysJobResultDTO | null>(null);
@@ -446,6 +451,100 @@ export default function App() {
     }, 2800);
   }, []);
 
+  const applyUploadedStl = useCallback(
+    async (summary: {
+      stl_id: string;
+      name: string;
+      footprint_x_mm: number;
+      footprint_y_mm: number;
+      height_mm: number;
+      overhang_area_pct: number;
+    }) => {
+      const meshData = await api.getStlMesh(summary.stl_id);
+      setCustomStlMesh(meshData);
+      setPhysicsSource("analytical");
+      setConfig((prev) => ({
+        ...prev,
+        name: `mlab200r_stl_${summary.stl_id}`,
+        scan: {
+          ...prev.scan,
+          part_geometry: "custom_stl",
+          custom_stl_id: summary.stl_id,
+          num_layers: 14,
+        },
+      }));
+      setDepowderPreview(true);
+      setHardware((h) => ({ ...h, drawerPulled: true, doorOpen: false }));
+      setCameraPreset("part");
+      sceneRef.current?.setCameraPreset("part");
+      setOpenDrawer("experiment");
+      showToast(
+        `Sliced ${summary.name} (${summary.footprint_x_mm}×${summary.footprint_y_mm}×${summary.height_mm} mm, ${summary.overhang_area_pct.toFixed(1)}% overhang)`
+      );
+    },
+    [showToast]
+  );
+
+  const handleUploadStlFile = useCallback(
+    async (file: File, rot = { x: 0, y: 0, z: 0 }) => {
+      setStlUploading(true);
+      try {
+        stlSourceRef.current = file;
+        stlRotRef.current = rot;
+        const summary = await api.uploadStl(file, {
+          filename: file.name,
+          auto_fit_module: hardware.buildModule,
+          rot_x: rot.x,
+          rot_y: rot.y,
+          rot_z: rot.z,
+        });
+        await applyUploadedStl(summary);
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : "Could not slice STL file");
+      } finally {
+        setStlUploading(false);
+      }
+    },
+    [hardware.buildModule, applyUploadedStl, showToast]
+  );
+
+  const handleLoadSampleStl = useCallback(
+    async (rot = { x: 0, y: 0, z: 0 }) => {
+      setStlUploading(true);
+      try {
+        stlSourceRef.current = "sample";
+        stlRotRef.current = rot;
+        const summary = await api.loadSampleStl({
+          auto_fit_module: hardware.buildModule,
+          rot_x: rot.x,
+          rot_y: rot.y,
+          rot_z: rot.z,
+        });
+        await applyUploadedStl(summary);
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : "Could not load sample STL");
+      } finally {
+        setStlUploading(false);
+      }
+    },
+    [hardware.buildModule, applyUploadedStl, showToast]
+  );
+
+  const handleRotateStl = useCallback(
+    (axis: "x" | "y" | "z") => {
+      const next = {
+        ...stlRotRef.current,
+        [axis]: (stlRotRef.current[axis] + 90) % 360,
+      };
+      if (stlSourceRef.current instanceof File) {
+        void handleUploadStlFile(stlSourceRef.current, next);
+      } else {
+        void handleLoadSampleStl(next);
+      }
+    },
+    [handleUploadStlFile, handleLoadSampleStl]
+  );
+
   const handleDropLabItem = useCallback(
     (item: LabDragItem) => {
       setPhysicsSource("analytical");
@@ -462,6 +561,12 @@ export default function App() {
         setHardware((h) => ({ ...h, inertGas: item.gas }));
         showToast(`Loaded ${item.label} (${item.material}) into Mlab 200R dosing chamber`);
       } else if (item.kind === "part") {
+        if (item.partId === "custom_stl") {
+          void handleLoadSampleStl();
+          setDraggingItem(null);
+          setIsExternalFileDrag(false);
+          return;
+        }
         const spec = parts.find((p) => p.id === item.partId);
         setConfig((prev) => ({
           ...prev,
@@ -516,6 +621,10 @@ export default function App() {
       return;
     }
     const file = e.dataTransfer.files?.[0];
+    if (file && /\.stl$/i.test(file.name)) {
+      await handleUploadStlFile(file);
+      return;
+    }
     if (file && /\.(ya?ml)$/i.test(file.name)) {
       try {
         const text = await file.text();
@@ -616,6 +725,7 @@ export default function App() {
         config={config}
         hardware={hardware}
         experiment={experiment}
+        customStlMesh={customStlMesh}
         metrics={metrics}
         ansysTopField={activeFeaFrame?.top_surface_field ?? ansysResult?.top_surface_field ?? null}
         showAnsysField={
@@ -765,7 +875,7 @@ export default function App() {
       {/* Whisper-Quiet VR-Style Keyboard Navigation Hint (Bottom-Left) */}
       {!labTrayOpen && (
         <div className="pointer-events-none fixed bottom-20 left-5 z-10 hidden rounded-full border border-slate-900/8 bg-white/70 px-3 py-1 text-[11px] text-slate-500 backdrop-blur-sm xl:block">
-          WASD move · Q/E height · Drag drawer / door / recoater in 3D · Drop .yaml config
+          WASD move · Q/E height · Drag drawer / door / recoater in 3D · Drop .stl or .yaml file
         </div>
       )}
 
@@ -789,7 +899,7 @@ export default function App() {
             <div className="text-sm font-semibold text-slate-900">
               {draggingItem
                 ? `Drop "${draggingItem.label}" onto Mlab 200R`
-                : "Drop .YAML Simulation Config onto Mlab 200R"}
+                : "Drop .STL CAD Model or .YAML Config onto Mlab 200R"}
             </div>
             <div className="mt-1 text-xs text-slate-500">
               {draggingItem?.kind === "powder"
@@ -802,7 +912,7 @@ export default function App() {
                       ? "Connects cylinder & starts live inert chamber O₂ purge"
                       : draggingItem?.kind === "strategy"
                         ? "Applies scan vector strategy to layer slicer & ANSYS FEA"
-                        : "Validates YAML schema via FastAPI & runs live physics"}
+                        : "Slices .STL mesh onto the build plate or loads .YAML process parameters"}
             </div>
           </div>
         </div>
@@ -866,7 +976,14 @@ export default function App() {
 
             <select
               value={config.scan.part_geometry}
-              onChange={(e) => handlePartChange(e.target.value as PartGeometryId)}
+              onChange={(e) => {
+                const nextId = e.target.value as PartGeometryId;
+                if (nextId === "custom_stl" && !config.scan.custom_stl_id) {
+                  void handleLoadSampleStl();
+                  return;
+                }
+                handlePartChange(nextId);
+              }}
               aria-label="Part Geometry"
               className="rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-medium text-slate-800 focus:border-slate-400 focus:outline-none"
             >
@@ -884,6 +1001,9 @@ export default function App() {
                   {p.name}
                 </option>
               ))}
+              <option value="custom_stl">
+                {customStlMesh ? `STL: ${customStlMesh.summary.name}` : "Custom .STL CAD..."}
+              </option>
             </select>
 
             <select
@@ -1071,6 +1191,7 @@ export default function App() {
                 telemetry={telemetry}
                 playbackSpeed={playbackSpeed}
                 depowderPreview={depowderPreview}
+                stlUploading={stlUploading}
                 onPlaybackSpeedChange={setPlaybackSpeed}
                 onDepowderPreviewChange={(enabled) => {
                   setDepowderPreview(enabled);
@@ -1084,6 +1205,12 @@ export default function App() {
                   setDepowderPreview(false);
                   sceneRef.current?.jumpToLayer(idx);
                 }}
+                onUploadStlFile={(file) => void handleUploadStlFile(file)}
+                onLoadSampleStl={() => void handleLoadSampleStl()}
+                onRotateStl={handleRotateStl}
+                onSelectStrategy={(strategy) =>
+                  setConfig((p) => ({ ...p, scan: { ...p.scan, strategy } }))
+                }
               />
             )}
 

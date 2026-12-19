@@ -73,3 +73,7 @@ For each sliced layer $k$, the controller performs three steps:
 ### 4.2 Gaussian Process Bayesian Process Optimizer (`ai_optimizer.py`)
 
 Searches $(P, v, h)$ inside the Mlab 200R operating envelope using an exact Matérn-5/2 Gaussian Process surrogate (Cholesky posterior) and analytical Expected Improvement over Latin-Hypercube candidate pools. Objective scores combine Eagar-Tsai melt-pool depth, Tang et al. lack-of-fusion overlap, keyhole and balling penalties, volumetric build rate $v \cdot h \cdot t$, and thermal gradient.
+
+### 4.3 Custom STL CAD Slicer (`stl_slicer.py`)
+
+Parses binary and ASCII `.stl` triangle meshes in pure NumPy without native CAD library dependencies. Meshes are optionally auto-scaled to fit the active Mlab 200R build module (`50x50x80`, `70x70x80`, or `100x100x100 mm`), grounded to $z = 0$, and analyzed for signed volume, surface area, and downskin overhang fraction ($n_z < -\cos 45^\circ$ above $z = 0.25\text{ mm}$). Each Z slice plane intersects triangles vectorially, chains edge segments into simplified closed polygon loops, and uses even-odd parity so internal bores and cooling passages hatch cleanly and extrude with real holes in Three.js.

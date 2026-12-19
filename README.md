@@ -23,8 +23,8 @@ Full 720p demo video: [docs/media/lpbf_studio_demo.mp4](docs/media/lpbf_studio_d
 | ![DOE Process Map](docs/media/09_doe_process_map.png) | ![Matplotlib DOE](docs/media/10_matplotlib_doe_process_map.png) |
 | **AI Adaptive Scan and ANSYS A/B Lab** | **Gaussian Process Bayesian Optimizer** |
 | ![AI Adaptive Scan](docs/media/11_ai_adaptive_scan_ab.png) | ![Bayesian Optimizer](docs/media/12_ai_bayesian_optimizer.png) |
-| **AI Downskin Overhang Power Modulation (Layer 7)** | |
-| ![AI Overhang Power Map](docs/media/13_ai_overhang_power_map.png) | |
+| **AI Downskin Overhang Power Modulation (Layer 7)** | **Custom .STL CAD Upload and 3D Slicer** |
+| ![AI Overhang Power Map](docs/media/13_ai_overhang_power_map.png) | ![Custom STL CAD Slicer](docs/media/14_custom_stl_cad_slicer.png) |
 
 ## Solver Backends and Physics
 
@@ -54,7 +54,8 @@ Auto-detects local ANSYS 2023 R1 `Additive/additive_cl/additive.exe` (`ThermalSo
 - **Cleanroom lab setup:** Models the Concept Laser Mlab 200R, docked inert glove-box handling station, Argon 5.0 and Nitrogen cylinder rack with flow indicators, ATEX wet-separator vacuum, and 650 C stress-relief furnace. Supports desktop `WASD`/`Q-E` movement and WebXR (`immersive-vr` and `immersive-ar`).
 - **Real-time melt-pool visuals:** 1024x1024 triple-canvas PBR powder bed (albedo, bump relief, and thermal emissive) showing chevron weld tracks, defect-specific bead shapes, spatter streaks, downwind vapor plume, and a 3D optics cutaway with moving XY galvo mirrors.
 - **Interactive LPBF learning mode:** 7 world-anchored 3D lab pins, guided camera walkthrough, animated longitudinal melt-pool cutaway, hands-on defect troubleshooting lab with live coaching, drag-and-drop SOP and defect matching exercises, concept quiz, and Markdown lab report export.
-- **Drag and drop:** Drag powder canisters, 3D parts, scan strategies, recoater blades, inert gases, or external `.yaml` configs onto the 3D printer, or grab and drag the build drawer, chamber door, and recoater blade directly in 3D.
+- **Drag and drop:** Drag powder canisters, 3D parts, scan strategies, recoater blades, inert gases, or external `.stl` CAD models and `.yaml` configs onto the 3D printer, or grab and drag the build drawer, chamber door, and recoater blade directly in 3D.
+- **Custom .STL CAD upload and 3D slicer (`stl_slicer.py`):** Pure-NumPy binary and ASCII `.stl` parser and vectorized Z-plane slicer (`POST /api/stl/upload`, `POST /api/stl/sample`, `GET /api/stl/{id}/mesh`). Automatically checks fit across the `50x50x80`, `70x70x80`, and `100x100x100 mm` Mlab 200R build modules, supports `+90 deg` X/Y/Z orientation, handles internal holes via even-odd contour parity, highlights downskin overhangs below 45 degrees, and feeds directly into AI Adaptive Scan and live layer-by-layer 3D exposure.
 
 ## Quickstart
 
@@ -124,6 +125,7 @@ src/lpbf_sim/
   config.py                  # Pydantic v2 configuration models
   materials.py               # Thermal, vaporization, and elastoplastic material tables
   parts.py                   # 5 benchmark 3D LPBF parts and layer slicing
+  stl_slicer.py              # Binary/ASCII .STL parser, overhang detector, and 2D Z-slicer
   scan_path.py               # Island, meander, stripe, contour-hatch, and AI adaptive generators
   ai_scanner.py              # Overhang detection, thermal-superposition ordering, power modulation
   ai_optimizer.py            # Matern-5/2 Gaussian Process Bayesian process optimizer
@@ -136,7 +138,7 @@ src/lpbf_sim/
     analytical.py            # Vectorized Eagar-Tsai solver
     pymapdl_solver.py        # Live PyMAPDL (SOLID70/SOLID185) and APDL deck builder
     pyadditive_solver.py     # Live ANSYS Additive Science (additive_cl and gRPC)
-tests/                       # 32 unit, physics, AI, API, and mocked ANSYS tests
+tests/                       # 37 unit, physics, AI, STL slicer, API, and mocked ANSYS tests
 ```
 
 ## License

@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any
 
 import yaml
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
@@ -29,6 +29,11 @@ from lpbf_sim.scan_path import generate_part_experiment, generate_scan_path
 from lpbf_sim.solvers.base import get_solver, inspect_environment
 from lpbf_sim.solvers.pyadditive_solver import PyAdditiveSolver
 from lpbf_sim.solvers.pymapdl_solver import PyMapdlSolver
+from lpbf_sim.stl_slicer import (
+    STL_REGISTRY,
+    build_sample_aerospace_bracket_stl,
+    load_stl_mesh,
+)
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 CONFIGS_DIR = REPO_ROOT / "configs"
@@ -347,6 +352,77 @@ def create_app() -> FastAPI:
             return cfg.model_dump(mode="json")
         except Exception as exc:
             raise HTTPException(status_code=400, detail=f"Invalid YAML config: {exc}") from exc
+
+    @api.post("/api/stl/upload")
+    async def upload_custom_stl(
+        request: Request,
+        filename: str = Query("custom_part.stl"),
+        auto_fit_module: str | None = Query("100x100x100"),
+        scale: float = Query(1.0, gt=0.0, le=1000.0),
+        rot_x: float = Query(0.0),
+        rot_y: float = Query(0.0),
+        rot_z: float = Query(0.0),
+    ) -> dict[str, Any]:
+        raw_bytes = await request.body()
+        try:
+            record = load_stl_mesh(
+                raw_bytes,
+                filename=filename,
+                auto_fit_module=auto_fit_module or None,
+                scale_factor=scale,
+                rot_x_deg=rot_x,
+                rot_y_deg=rot_y,
+                rot_z_deg=rot_z,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        STL_REGISTRY.add(record)
+        return record.to_summary_dict()
+
+    @api.post("/api/stl/sample")
+    def load_sample_stl(
+        auto_fit_module: str | None = Query("100x100x100"),
+        rot_x: float = Query(0.0),
+        rot_y: float = Query(0.0),
+        rot_z: float = Query(0.0),
+    ) -> dict[str, Any]:
+        raw_bytes = build_sample_aerospace_bracket_stl()
+        record = load_stl_mesh(
+            raw_bytes,
+            filename="aerospace_bracket.stl",
+            auto_fit_module=auto_fit_module or None,
+            rot_x_deg=rot_x,
+            rot_y_deg=rot_y,
+            rot_z_deg=rot_z,
+        )
+        STL_REGISTRY.add(record)
+        return record.to_summary_dict()
+
+    @api.get("/api/stl/list")
+    def list_custom_stls() -> list[dict[str, Any]]:
+        return STL_REGISTRY.list_summaries()
+
+    @api.get("/api/stl/{stl_id}/mesh")
+    def get_custom_stl_mesh(stl_id: str) -> dict[str, Any]:
+        record = STL_REGISTRY.get(stl_id)
+        if record is None:
+            raise HTTPException(status_code=404, detail=f"STL '{stl_id}' not found.")
+        tris = record.triangles
+        norms = record.normals
+        # Keep browser JSON transfer snappy even on huge CAD exports (stride if > 15k tris)
+        step = max(1, tris.shape[0] // 15_000)
+        sub_tris = tris[::step]
+        sub_norms = norms[::step]
+        # Flag downskin overhang triangles (nz < -cos(45 deg) and z > 0.25 mm)
+        z_cent = sub_tris[:, :, 2].mean(axis=1)
+        ovh_flags = ((z_cent > 0.25) & (sub_norms[:, 2] < -0.7071)).astype(int).tolist()
+        flat_pos = [round(float(v), 3) for v in sub_tris.reshape(-1)]
+        return {
+            "summary": record.to_summary_dict(),
+            "triangle_count_rendered": int(sub_tris.shape[0]),
+            "positions_mm": flat_pos,
+            "overhang_flags": ovh_flags,
+        }
 
     @api.post("/api/export-apdl")
     def export_apdl(config: SimulationConfig) -> dict[str, Any]:

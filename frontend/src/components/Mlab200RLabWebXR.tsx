@@ -16,6 +16,7 @@ import type {
   MlabHardwareState,
   ProcessStage,
   SimulationConfig,
+  StlMeshDTO,
   ThermalField2D,
 } from "../types";
 import { sampleInferno } from "../utils/colormap";
@@ -76,6 +77,7 @@ interface Mlab200RLabWebXRProps {
   config: SimulationConfig;
   hardware: MlabHardwareState;
   experiment: ExperimentPlanDTO | null;
+  customStlMesh?: StlMeshDTO | null;
   metrics: MeltPoolMetrics | null;
   ansysTopField?: ThermalField2D | null;
   showAnsysField?: boolean;
@@ -465,6 +467,20 @@ function drawTelemetryCanvas(
   ctx.fillText("Click screen to open Experiment & Strategy Inspector", 24, h - 18);
 }
 
+function pointInLoop2D(px: number, py: number, loop: [number, number][]): boolean {
+  let inside = false;
+  for (let i = 0, j = loop.length - 1; i < loop.length; j = i++) {
+    const xi = loop[i][0];
+    const yi = loop[i][1];
+    const xj = loop[j][0];
+    const yj = loop[j][1];
+    const intersect =
+      yi > py !== yj > py && px < ((xj - xi) * (py - yi)) / (yj - yi + 1e-12) + xi;
+    if (intersect) inside = !inside;
+  }
+  return inside;
+}
+
 function buildLayerSliceMeshes(
   layer: ExperimentLayerDTO,
   partId: string,
@@ -479,38 +495,65 @@ function buildLayerSliceMeshes(
     (yMm / plateSizeMm - 0.5) * buildSpanM,
   ];
 
-  if (partId === "hollow_cylinder" && layer.contour_loops.length >= 2) {
-    const outer = layer.contour_loops[0];
-    const inner = layer.contour_loops[1];
-    const shape = new THREE.Shape();
-    outer.forEach(([x, y], idx) => {
-      const [lx, ly] = toLocal(x, y);
-      if (idx === 0) shape.moveTo(lx, ly);
-      else shape.lineTo(lx, ly);
-    });
-    const hole = new THREE.Path();
-    inner.forEach(([x, y], idx) => {
-      const [lx, ly] = toLocal(x, y);
-      if (idx === 0) hole.moveTo(lx, ly);
-      else hole.lineTo(lx, ly);
-    });
-    shape.holes.push(hole);
+  const validLoops = layer.contour_loops.filter((lp) => lp.length >= 3);
+  if (validLoops.length === 0) return meshes;
 
-    const geom = new THREE.ExtrudeGeometry(shape, {
-      depth: sliceHeightM,
-      bevelEnabled: false,
-      curveSegments: 24,
+  // Nest internal hole loops cleanly inside their enclosing outer shapes (handles hollow_cylinder + custom_stl!)
+  if (partId === "hollow_cylinder" || partId === "custom_stl") {
+    const depths = validLoops.map((lp, idx) => {
+      const sample = lp[0];
+      let d = 0;
+      for (let j = 0; j < validLoops.length; j++) {
+        if (j !== idx && pointInLoop2D(sample[0], sample[1], validLoops[j])) d++;
+      }
+      return d;
     });
-    geom.rotateX(-Math.PI / 2);
-    const mesh = new THREE.Mesh(geom, material);
-    mesh.castShadow = true;
-    mesh.receiveShadow = true;
-    meshes.push(mesh);
+
+    const outerIndices = validLoops
+      .map((_, i) => i)
+      .filter((i) => depths[i] % 2 === 0);
+    const holeIndices = validLoops
+      .map((_, i) => i)
+      .filter((i) => depths[i] % 2 === 1);
+
+    for (const oi of outerIndices) {
+      const outer = validLoops[oi];
+      const shape = new THREE.Shape();
+      outer.forEach(([x, y], idx) => {
+        const [lx, ly] = toLocal(x, y);
+        if (idx === 0) shape.moveTo(lx, ly);
+        else shape.lineTo(lx, ly);
+      });
+      for (const hi of holeIndices) {
+        if (depths[hi] === depths[oi] + 1 && pointInLoop2D(validLoops[hi][0][0], validLoops[hi][0][1], outer)) {
+          const hole = new THREE.Path();
+          validLoops[hi].forEach(([x, y], idx) => {
+            const [lx, ly] = toLocal(x, y);
+            if (idx === 0) hole.moveTo(lx, ly);
+            else hole.lineTo(lx, ly);
+          });
+          shape.holes.push(hole);
+        }
+      }
+      try {
+        const geom = new THREE.ExtrudeGeometry(shape, {
+          depth: sliceHeightM,
+          bevelEnabled: false,
+          curveSegments: 16,
+        });
+        geom.rotateX(-Math.PI / 2);
+        const mesh = new THREE.Mesh(geom, material);
+        mesh.castShadow = true;
+        mesh.receiveShadow = true;
+        meshes.push(mesh);
+      } catch {
+        // skip degenerate triangulation if STL contains self-intersecting micro-loop
+      }
+    }
     return meshes;
   }
 
-  for (const loop of layer.contour_loops) {
-    if (loop.length < 3) continue;
+  for (const loop of validLoops) {
     const shape = new THREE.Shape();
     loop.forEach(([x, y], idx) => {
       const [lx, ly] = toLocal(x, y);
@@ -536,6 +579,7 @@ export const Mlab200RLabWebXR = forwardRef<Mlab200RLabHandle, Mlab200RLabWebXRPr
       config,
       hardware,
       experiment,
+      customStlMesh = null,
       metrics,
       ansysTopField = null,
       showAnsysField = false,
@@ -571,6 +615,9 @@ export const Mlab200RLabWebXR = forwardRef<Mlab200RLabHandle, Mlab200RLabWebXRPr
     configRef.current = config;
     const experimentRef = useRef<ExperimentPlanDTO | null>(experiment);
     experimentRef.current = experiment;
+    const customStlMeshRef = useRef<StlMeshDTO | null>(customStlMesh);
+    customStlMeshRef.current = customStlMesh;
+    const customStlSurfaceRef = useRef<THREE.Mesh | null>(null);
     const metricsRef = useRef<MeltPoolMetrics | null>(metrics);
     metricsRef.current = metrics;
     const speedRef = useRef<number>(playbackSpeed);
@@ -672,6 +719,7 @@ export const Mlab200RLabWebXR = forwardRef<Mlab200RLabHandle, Mlab200RLabWebXRPr
         grp.remove(child);
       }
       partLayerObjsRef.current = [];
+      customStlSurfaceRef.current = null;
       if (!exp || exp.layers.length === 0) return;
 
       const modScale =
@@ -708,6 +756,53 @@ export const Mlab200RLabWebXR = forwardRef<Mlab200RLabHandle, Mlab200RLabWebXRPr
         grp.add(holder);
         partLayerObjsRef.current.push(holder);
       }
+
+      // When inspecting a custom uploaded STL, also build its crisp 3D CAD surface mesh
+      // with downskin overhang faces (<45 deg) highlighted in caution orange!
+      const stlData = customStlMeshRef.current;
+      if (exp.part.id === "custom_stl" && stlData && stlData.positions_mm.length >= 9) {
+        const triCount = Math.floor(stlData.positions_mm.length / 9);
+        const posArr = new Float32Array(triCount * 9);
+        const colArr = new Float32Array(triCount * 9);
+        const xyScale = buildSpanM / Math.max(exp.part.plate_size_mm, 1e-3);
+        const zScale = totalH / Math.max(stlData.summary.height_mm, 1e-3);
+
+        for (let t = 0; t < triCount; t++) {
+          const isOvh = stlData.overhang_flags[t] === 1;
+          const cr = isOvh ? 0.96 : 0.78;
+          const cg = isOvh ? 0.46 : 0.82;
+          const cb = isOvh ? 0.12 : 0.87;
+          for (let v = 0; v < 3; v++) {
+            const idx = t * 9 + v * 3;
+            const xMm = stlData.positions_mm[idx];
+            const yMm = stlData.positions_mm[idx + 1];
+            const zMm = stlData.positions_mm[idx + 2];
+            // Map CAD (X, Y, Z_up) -> Three.js (X, Y_up, -Z) matching ExtrudeGeometry.rotateX(-PI/2)
+            posArr[idx] = xMm * xyScale;
+            posArr[idx + 1] = zMm * zScale;
+            posArr[idx + 2] = -yMm * xyScale;
+            colArr[idx] = cr;
+            colArr[idx + 1] = cg;
+            colArr[idx + 2] = cb;
+          }
+        }
+        const cadGeom = new THREE.BufferGeometry();
+        cadGeom.setAttribute("position", new THREE.BufferAttribute(posArr, 3));
+        cadGeom.setAttribute("color", new THREE.BufferAttribute(colArr, 3));
+        cadGeom.computeVertexNormals();
+        const cadMat = new THREE.MeshStandardMaterial({
+          vertexColors: true,
+          roughness: 0.34,
+          metalness: 0.78,
+          side: THREE.DoubleSide,
+        });
+        const cadMesh = new THREE.Mesh(cadGeom, cadMat);
+        cadMesh.castShadow = true;
+        cadMesh.receiveShadow = true;
+        cadMesh.visible = false;
+        grp.add(cadMesh);
+        customStlSurfaceRef.current = cadMesh;
+      }
     };
 
     useEffect(() => {
@@ -716,7 +811,7 @@ export const Mlab200RLabWebXR = forwardRef<Mlab200RLabHandle, Mlab200RLabWebXRPr
       progressRef.current = 0;
       if (stageRef.current !== "E_STOP") onStageChange("IDLE");
       // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [experiment, hardware.buildModule]);
+    }, [experiment, customStlMesh, hardware.buildModule]);
 
     useEffect(() => {
       if (showAnsysField && ansysTopField) {
@@ -2731,8 +2826,15 @@ export const Mlab200RLabWebXR = forwardRef<Mlab200RLabHandle, Mlab200RLabWebXRPr
           visibleLayerCount = totalLayers;
         }
 
+        const showFullCadMesh =
+          Boolean(customStlSurfaceRef.current) &&
+          visibleLayerCount >= totalLayers &&
+          (depowderPreviewRef.current || curBlock.stage === "DEPOWDER" || st === "COMPLETE");
+        if (customStlSurfaceRef.current) {
+          customStlSurfaceRef.current.visible = showFullCadMesh;
+        }
         partLayerObjsRef.current.forEach((holder, idx) => {
-          holder.visible = idx < visibleLayerCount;
+          holder.visible = !showFullCadMesh && idx < visibleLayerCount;
         });
 
         const builtH = visibleLayerCount * sliceH;

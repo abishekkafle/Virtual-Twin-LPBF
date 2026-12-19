@@ -29,8 +29,16 @@ from lpbf_sim.parts import (
     PART_CATALOG,
     LayerSlice,
     PartGeometryId,
+    PartSpec,
     point_in_part_slice,
     slice_part_layers,
+)
+from lpbf_sim.stl_slicer import (
+    STL_REGISTRY,
+    StlMeshRecord,
+    build_sample_aerospace_bracket_stl,
+    load_stl_mesh,
+    slice_stl_mesh,
 )
 
 
@@ -364,23 +372,50 @@ def generate_part_experiment(config: SimulationConfig) -> dict[str, Any]:
     Returns a rich dictionary ready for both 3D WebXR rendering and the 2D Layer Strategy Inspector.
     """
     part_id: PartGeometryId = config.scan.part_geometry
-    spec = PART_CATALOG[part_id]
-    num_layers = max(1, min(20, config.scan.num_layers))
+    num_layers = max(1, min(24, config.scan.num_layers))
+    stl_record: StlMeshRecord | None = None
+    if part_id == "custom_stl":
+        stl_record = STL_REGISTRY.get(config.scan.custom_stl_id) or STL_REGISTRY.latest()
+        if stl_record is None:
+            stl_record = STL_REGISTRY.add(
+                load_stl_mesh(
+                    build_sample_aerospace_bracket_stl(),
+                    filename="aerospace_bracket.stl",
+                )
+            )
+        spec = PartSpec(
+            id="custom_stl",
+            name=stl_record.name,
+            description=(
+                f"Uploaded STL mesh ({stl_record.triangle_count:,} triangles, "
+                f"{stl_record.overhang_area_pct:.1f}% downskin overhang area)."
+            ),
+            footprint_x_mm=max(1.0, round(stl_record.size_x_mm, 2)),
+            footprint_y_mm=max(1.0, round(stl_record.size_y_mm, 2)),
+            height_mm=max(0.5, round(stl_record.size_z_mm, 2)),
+            default_layers=14,
+        )
+    else:
+        spec = PART_CATALOG[part_id]
+
     strategy = config.scan.strategy
     if strategy == "single_track":
         strategy = "meander"
 
     # Center part inside a normalized build-plate envelope (mm)
-    plate_size_mm = max(spec.footprint_x_mm, spec.footprint_y_mm) * 1.4
+    plate_size_mm = max(spec.footprint_x_mm, spec.footprint_y_mm) * 1.35
     cx = plate_size_mm * 0.5
     cy = plate_size_mm * 0.5
 
-    slices = slice_part_layers(
-        part_id=part_id,
-        num_layers=num_layers,
-        layer_thickness_um=config.process.layer_thickness_um,
-        center_xy_mm=(cx, cy),
-    )
+    if part_id == "custom_stl" and stl_record is not None:
+        slices = slice_stl_mesh(stl_record, num_layers=num_layers, center_xy_mm=(cx, cy))
+    else:
+        slices = slice_part_layers(
+            part_id=part_id,
+            num_layers=num_layers,
+            layer_thickness_um=config.process.layer_thickness_um,
+            center_xy_mm=(cx, cy),
+        )
 
     # Visual hatch spacing scaled cleanly so complete part infill is crisp and legible in 3D/SVG
     # while keeping real physics metrics computed from config.process.hatch_spacing_um.
@@ -774,6 +809,7 @@ def generate_part_experiment(config: SimulationConfig) -> dict[str, Any]:
             "footprint_y_mm": spec.footprint_y_mm,
             "height_mm": spec.height_mm,
             "plate_size_mm": round(plate_size_mm, 2),
+            "stl_summary": stl_record.to_summary_dict() if stl_record is not None else None,
         },
         "strategy": strategy,
         "num_lasers": num_lasers,
