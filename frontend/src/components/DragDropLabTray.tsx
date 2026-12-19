@@ -104,7 +104,7 @@ export const DragDropLabTray: React.FC<DragDropLabTrayProps> = ({
   };
 
   return (
-    <aside className="fixed bottom-22 left-4 top-18 z-25 flex w-[238px] flex-col overflow-hidden rounded-2xl border border-slate-900/10 bg-white/90 shadow-xl shadow-slate-900/10 backdrop-blur-xl sm:left-6">
+    <aside className="fixed bottom-24 left-5 top-20 z-25 flex w-[246px] flex-col overflow-hidden rounded-3xl border border-slate-900/8 bg-white/88 shadow-[0_28px_70px_-20px_rgba(15,23,42,0.22)] backdrop-blur-2xl sm:left-7">
       <div className="flex items-center justify-between border-b border-slate-200/80 px-3.5 py-2.5">
         <div>
           <h3 className="text-xs font-semibold text-slate-900">Drag &amp; Drop Lab Tray</h3>

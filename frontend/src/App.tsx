@@ -157,6 +157,7 @@ export default function App() {
   const [activeLearnPinId, setActiveLearnPinId] = useState<LearnPinId>("argon");
   const [cameraPreset, setCameraPreset] = useState<CameraPresetId>("lab");
   const [openDrawer, setOpenDrawer] = useState<DrawerId>(null);
+  const [tuneOpen, setTuneOpen] = useState<boolean>(false);
   const [labTrayOpen, setLabTrayOpen] = useState<boolean>(false);
   const [draggingItem, setDraggingItem] = useState<LabDragItem | null>(null);
   const [isExternalFileDrag, setIsExternalFileDrag] = useState<boolean>(false);
@@ -749,20 +750,26 @@ export default function App() {
         onTelemetryChange={setTelemetry}
       />
 
-      {/* SURFACE 1: MINIMAL TOP BAR */}
-      <header className="pointer-events-none fixed inset-x-0 top-0 z-20 flex items-center justify-between gap-3 p-4 sm:px-6">
+      {/* SURFACE 1: GRAND MINIMAL TOP HEADER */}
+      <header className="pointer-events-none fixed inset-x-0 top-0 z-20 flex items-center justify-between gap-4 px-5 py-4 sm:px-8 sm:py-5">
+        {/* Architectural Brand & Live Machine State */}
         <button
           onClick={() => setOpenDrawer(openDrawer === "experiment" ? null : "experiment")}
-          className="pointer-events-auto flex items-center gap-2.5 rounded-full border border-slate-900/10 bg-white/85 px-3.5 py-2 shadow-sm backdrop-blur-md transition hover:bg-white"
-          title="Open Complete Experiment & Scan Strategy Inspector"
+          className="pointer-events-auto flex items-center gap-3 rounded-full border border-slate-900/8 bg-white/80 px-4 py-2 shadow-[0_10px_30px_-14px_rgba(15,23,42,0.18)] backdrop-blur-2xl transition hover:bg-white/95"
+          title="Open Studio Build & Scan Inspector"
         >
           <span className={`h-2 w-2 rounded-full ${statusDotColor}`} />
-          <span className="text-sm font-semibold tracking-tight text-slate-900">Mlab 200R</span>
-          <span className="text-xs text-slate-500 tabular-nums">{liveStatusText}</span>
+          <span className="text-[13.5px] font-semibold tracking-tight text-slate-900">
+            Mlab 200R
+          </span>
+          <span className="h-3.5 w-px bg-slate-200/90" />
+          <span className="text-[12px] font-medium text-slate-500 tabular-nums">
+            {liveStatusText}
+          </span>
         </button>
 
-        {/* Camera Presets */}
-        <nav className="pointer-events-auto hidden items-center gap-0.5 rounded-full border border-slate-900/10 bg-white/85 p-1 shadow-sm backdrop-blur-md md:flex">
+        {/* Center Camera Rail */}
+        <nav className="pointer-events-auto hidden items-center gap-0.5 rounded-full border border-slate-900/8 bg-white/80 p-1 shadow-[0_10px_30px_-14px_rgba(15,23,42,0.18)] backdrop-blur-2xl lg:flex">
           {(
             [
               ["lab", "Lab"],
@@ -776,106 +783,136 @@ export default function App() {
             <button
               key={id}
               onClick={() => selectCamera(id)}
-              className={`rounded-full px-3 py-1 text-xs font-medium transition ${cameraPreset === id
-                  ? "bg-slate-900 text-white"
-                  : "text-slate-600 hover:text-slate-900"
-                }`}
+              className={`rounded-full px-3.5 py-1.5 text-[12px] font-medium tracking-tight transition ${
+                cameraPreset === id
+                  ? "bg-slate-900 text-white shadow-xs"
+                  : "text-slate-600 hover:text-slate-950"
+              }`}
             >
               {label}
             </button>
           ))}
         </nav>
 
-        {/* Right: WebXR + Quiet On-Demand Drawer Triggers */}
+        {/* Right: Calm 4-Mode Studio Switcher + Quiet Supplies & WebXR */}
         <div className="pointer-events-auto flex items-center gap-2">
-          <div className="flex items-center gap-1 rounded-full border border-slate-900/10 bg-white/85 p-1 shadow-sm backdrop-blur-md">
+          <div className="flex items-center gap-0.5 rounded-full border border-slate-900/8 bg-white/80 p-1 shadow-[0_10px_30px_-14px_rgba(15,23,42,0.18)] backdrop-blur-2xl">
+            {(
+              [
+                [
+                  "studio",
+                  "Studio",
+                  "Build, STL Slicer, Thermal Maps, DOE & Machine Options",
+                  Layers,
+                  openDrawer === "experiment" ||
+                    openDrawer === "thermal" ||
+                    openDrawer === "doe" ||
+                    openDrawer === "options",
+                  () =>
+                    setOpenDrawer(
+                      openDrawer === "experiment" ||
+                        openDrawer === "thermal" ||
+                        openDrawer === "doe" ||
+                        openDrawer === "options"
+                        ? null
+                        : "experiment"
+                    ),
+                ],
+                [
+                  "ai",
+                  "AI Lab",
+                  "AI Adaptive Scan & Bayesian Optimizer",
+                  Sparkles,
+                  openDrawer === "ai",
+                  () => setOpenDrawer(openDrawer === "ai" ? null : "ai"),
+                ],
+                [
+                  "learn",
+                  "Learn",
+                  "Learn LPBF — Interactive 3D Lab Curriculum",
+                  GraduationCap,
+                  openDrawer === "learn",
+                  () => setOpenDrawer(openDrawer === "learn" ? null : "learn"),
+                ],
+                [
+                  "ansys",
+                  "ANSYS",
+                  "Live ANSYS 2023 R1 FEA (PyMAPDL / PyAdditive)",
+                  Cpu,
+                  openDrawer === "ansys",
+                  () => setOpenDrawer(openDrawer === "ansys" ? null : "ansys"),
+                ],
+              ] as const
+            ).map(([key, label, title, Icon, active, onClick]) => (
+              <button
+                key={key}
+                onClick={onClick}
+                title={title}
+                className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[12px] font-medium transition ${
+                  active
+                    ? "bg-slate-900 text-white shadow-xs"
+                    : "text-slate-600 hover:bg-slate-100/80 hover:text-slate-950"
+                }`}
+              >
+                <Icon className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">{label}</span>
+              </button>
+            ))}
+          </div>
+
+          <div className="flex items-center gap-0.5 rounded-full border border-slate-900/8 bg-white/80 p-1 shadow-[0_10px_30px_-14px_rgba(15,23,42,0.18)] backdrop-blur-2xl">
+            <button
+              onClick={() => setLabTrayOpen((o) => !o)}
+              title="Drag & Drop Lab Supplies (Powders, Parts, Blades, Gas)"
+              className={`rounded-full p-2 transition ${
+                labTrayOpen
+                  ? "bg-orange-600 text-white"
+                  : "text-slate-600 hover:bg-slate-100/80 hover:text-slate-950"
+              }`}
+            >
+              <PackagePlus className="h-3.5 w-3.5" />
+            </button>
             {xrStatus.inXR ? (
               <button
                 onClick={() => void sceneRef.current?.exitXR()}
-                className="inline-flex items-center gap-1.5 rounded-full bg-orange-600 px-3 py-1 text-xs font-medium text-white"
+                className="inline-flex items-center gap-1 rounded-full bg-orange-600 px-2.5 py-1.5 text-[12px] font-medium text-white"
               >
                 <Glasses className="h-3.5 w-3.5" />
                 Exit XR
               </button>
+            ) : xrStatus.vrSupported ? (
+              <button
+                onClick={() => void sceneRef.current?.enterXR("immersive-vr")}
+                title="Enter Immersive VR"
+                className="rounded-full p-2 text-slate-700 hover:bg-slate-100"
+              >
+                <Glasses className="h-3.5 w-3.5" />
+              </button>
+            ) : xrStatus.arSupported ? (
+              <button
+                onClick={() => void sceneRef.current?.enterXR("immersive-ar")}
+                title="Enter Immersive AR"
+                className="rounded-full p-2 text-orange-600 hover:bg-orange-50"
+              >
+                <Glasses className="h-3.5 w-3.5" />
+              </button>
             ) : (
-              <>
-                {xrStatus.vrSupported && (
-                  <button
-                    onClick={() => void sceneRef.current?.enterXR("immersive-vr")}
-                    className="inline-flex items-center gap-1.5 rounded-full bg-slate-900 px-3 py-1 text-xs font-medium text-white"
-                  >
-                    <Glasses className="h-3.5 w-3.5" />
-                    Enter VR
-                  </button>
-                )}
-                {xrStatus.arSupported && (
-                  <button
-                    onClick={() => void sceneRef.current?.enterXR("immersive-ar")}
-                    className="inline-flex items-center gap-1.5 rounded-full bg-orange-600 px-3 py-1 text-xs font-medium text-white"
-                  >
-                    Enter AR
-                  </button>
-                )}
-                {!xrStatus.vrSupported && !xrStatus.arSupported && (
-                  <button
-                    onClick={() => selectCamera(cameraPreset === "lab" ? "machine" : "lab")}
-                    className="inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium text-slate-700 hover:bg-slate-100"
-                    title="WebXR ready when headset connected — use WASD + Q/E + Mouse on desktop"
-                  >
-                    <Glasses className="h-3.5 w-3.5" />
-                    WebXR
-                  </button>
-                )}
-              </>
+              <button
+                onClick={() => selectCamera(cameraPreset === "lab" ? "machine" : "lab")}
+                title="WebXR ready — WASD + Q/E + Mouse on desktop"
+                className="rounded-full p-2 text-slate-600 hover:bg-slate-100/80 hover:text-slate-950"
+              >
+                <Glasses className="h-3.5 w-3.5" />
+              </button>
             )}
-          </div>
-
-          <div className="flex items-center gap-0.5 rounded-full border border-slate-900/10 bg-white/85 p-1 shadow-sm backdrop-blur-md">
-            <button
-              onClick={() => setLabTrayOpen((o) => !o)}
-              title="Drag & Drop Lab Supply Tray (Powders, Parts, Blades, Gas)"
-              className={`rounded-full p-2 transition ${
-                labTrayOpen
-                  ? "bg-orange-600 text-white"
-                  : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
-              }`}
-            >
-              <PackagePlus className="h-4 w-4" />
-            </button>
-            {(
-              [
-                ["ai", "AI Adaptive Scan & Bayesian Optimizer", Sparkles],
-                ["learn", "Learn LPBF — University Lab & Missions", GraduationCap],
-                ["experiment", "Experiment & Scan Strategy", Layers],
-                ["thermal", "Thermal Maps", Flame],
-                ["doe", "Process Map (DOE)", Grid3X3],
-                ["ansys", "ANSYS FEA & Export", Cpu],
-                ["options", "Lab & Machine Options", SlidersHorizontal],
-              ] as const
-            ).map(([id, title, Icon]) => {
-              const active = openDrawer === id;
-              return (
-                <button
-                  key={id}
-                  onClick={() => setOpenDrawer(active ? null : id)}
-                  title={title}
-                  className={`rounded-full p-2 transition ${active
-                      ? "bg-slate-900 text-white"
-                      : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
-                    }`}
-                >
-                  <Icon className="h-4 w-4" />
-                </button>
-              );
-            })}
           </div>
         </div>
       </header>
 
-      {/* Whisper-Quiet VR-Style Keyboard Navigation Hint (Bottom-Left) */}
+      {/* Whisper-Quiet Corner Hint (Bottom-Left) */}
       {!labTrayOpen && (
-        <div className="pointer-events-none fixed bottom-20 left-5 z-10 hidden rounded-full border border-slate-900/8 bg-white/70 px-3 py-1 text-[11px] text-slate-500 backdrop-blur-sm xl:block">
-          WASD move · Q/E height · Drag drawer / door / recoater in 3D · Drop .stl or .yaml file
+        <div className="pointer-events-none fixed bottom-7 left-7 z-10 hidden text-[11px] font-medium tracking-tight text-slate-400/90 2xl:block">
+          Drag to orbit · Scroll to zoom · Drop .stl or .yaml
         </div>
       )}
 
@@ -925,26 +962,132 @@ export default function App() {
         </div>
       )}
 
-      {/* SURFACE 2: COMPACT BOTTOM-CENTER EXPERIMENT DOCK */}
-      <footer className="pointer-events-none fixed inset-x-0 bottom-5 z-20 flex justify-center px-4">
-        <div className="pointer-events-auto relative overflow-hidden rounded-2xl border border-slate-900/10 bg-white/88 shadow-lg shadow-slate-900/8 backdrop-blur-xl sm:rounded-full">
-          <div className="h-[2.5px] w-full bg-slate-200/70">
+      {/* SURFACE 2: SCULPTURAL MINIMAL BOTTOM CONSOLE + ON-DEMAND LASER POPOVER */}
+      <footer className="pointer-events-none fixed inset-x-0 bottom-6 z-20 flex flex-col items-center gap-2.5 px-4">
+        {tuneOpen && (
+          <div className="pointer-events-auto w-full max-w-[460px] rounded-3xl border border-slate-900/8 bg-white/92 p-4 shadow-[0_24px_60px_-18px_rgba(15,23,42,0.24)] backdrop-blur-2xl">
+            <div className="mb-3 flex items-center justify-between">
+              <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                Mlab 200R Laser &amp; Layer Parameters
+              </span>
+              <span className="text-[11px] font-semibold text-slate-700 tabular-nums">
+                VED{" "}
+                {(
+                  config.laser.power_w /
+                  (config.laser.scan_speed_mm_s *
+                    (config.process.hatch_spacing_um * 1e-3) *
+                    (config.process.layer_thickness_um * 1e-3))
+                ).toFixed(1)}{" "}
+                J/mm³
+              </span>
+            </div>
+            <div className="grid grid-cols-2 gap-x-5 gap-y-3 text-xs tabular-nums">
+              <label className="space-y-1.5">
+                <div className="flex justify-between text-slate-600">
+                  <span>Laser Power</span>
+                  <strong className="text-slate-900">{config.laser.power_w} W</strong>
+                </div>
+                <input
+                  type="range"
+                  min={20}
+                  max={200}
+                  step={5}
+                  value={config.laser.power_w}
+                  onChange={(e) =>
+                    setConfig((p) => ({
+                      ...p,
+                      laser: { ...p.laser, power_w: Number(e.target.value) },
+                    }))
+                  }
+                  className="w-full"
+                />
+              </label>
+
+              <label className="space-y-1.5">
+                <div className="flex justify-between text-slate-600">
+                  <span>Scan Speed</span>
+                  <strong className="text-slate-900">{config.laser.scan_speed_mm_s} mm/s</strong>
+                </div>
+                <input
+                  type="range"
+                  min={200}
+                  max={2500}
+                  step={50}
+                  value={config.laser.scan_speed_mm_s}
+                  onChange={(e) =>
+                    setConfig((p) => ({
+                      ...p,
+                      laser: { ...p.laser, scan_speed_mm_s: Number(e.target.value) },
+                    }))
+                  }
+                  className="w-full"
+                />
+              </label>
+
+              <label className="space-y-1.5">
+                <div className="flex justify-between text-slate-600">
+                  <span>Hatch Spacing</span>
+                  <strong className="text-slate-900">{config.process.hatch_spacing_um} µm</strong>
+                </div>
+                <input
+                  type="range"
+                  min={50}
+                  max={140}
+                  step={5}
+                  value={config.process.hatch_spacing_um}
+                  onChange={(e) =>
+                    setConfig((p) => ({
+                      ...p,
+                      process: { ...p.process, hatch_spacing_um: Number(e.target.value) },
+                    }))
+                  }
+                  className="w-full"
+                />
+              </label>
+
+              <label className="space-y-1.5">
+                <div className="flex justify-between text-slate-600">
+                  <span>Layer Thickness</span>
+                  <strong className="text-slate-900">{config.process.layer_thickness_um} µm</strong>
+                </div>
+                <input
+                  type="range"
+                  min={15}
+                  max={50}
+                  step={5}
+                  value={config.process.layer_thickness_um}
+                  onChange={(e) =>
+                    setConfig((p) => ({
+                      ...p,
+                      process: { ...p.process, layer_thickness_um: Number(e.target.value) },
+                    }))
+                  }
+                  className="w-full"
+                />
+              </label>
+            </div>
+          </div>
+        )}
+
+        <div className="pointer-events-auto relative overflow-hidden rounded-2xl border border-slate-900/8 bg-white/84 shadow-[0_20px_50px_-16px_rgba(15,23,42,0.22)] backdrop-blur-2xl sm:rounded-full">
+          <div className="h-[2px] w-full bg-slate-200/60">
             <div
               className="h-full bg-orange-600 transition-all duration-150"
               style={{ width: `${Math.round(telemetry.progress * 100)}%` }}
             />
           </div>
 
-          <div className="flex flex-wrap items-center justify-center gap-2.5 px-3.5 py-2 sm:flex-nowrap sm:gap-3.5 sm:px-4">
+          <div className="flex flex-wrap items-center justify-center gap-2 px-4 py-2 sm:flex-nowrap sm:gap-3 sm:px-5">
             <div className="flex items-center gap-1">
               <button
                 onClick={toggleRun}
-                className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-semibold text-white transition ${stage === "E_STOP"
+                className={`inline-flex items-center gap-1.5 rounded-full px-4 py-1.5 text-[12.5px] font-semibold text-white transition ${
+                  stage === "E_STOP"
                     ? "bg-rose-600 hover:bg-rose-500"
                     : isRunning
                       ? "bg-orange-600 hover:bg-orange-500"
                       : "bg-slate-900 hover:bg-slate-800"
-                  }`}
+                }`}
               >
                 {isRunning ? (
                   <>
@@ -965,14 +1108,14 @@ export default function App() {
                   setDepowderPreview(false);
                   sceneRef.current?.resetExperiment();
                 }}
-                title="Reset experiment"
-                className="rounded-full p-1.5 text-slate-500 transition hover:bg-slate-100 hover:text-slate-900"
+                title="Reset build"
+                className="rounded-full p-1.5 text-slate-400 transition hover:bg-slate-100 hover:text-slate-900"
               >
                 <RotateCcw className="h-3.5 w-3.5" />
               </button>
             </div>
 
-            <div className="hidden h-5 w-px bg-slate-200 sm:block" />
+            <div className="hidden h-5 w-px bg-slate-200/80 sm:block" />
 
             <select
               value={config.scan.part_geometry}
@@ -985,17 +1128,17 @@ export default function App() {
                 handlePartChange(nextId);
               }}
               aria-label="Part Geometry"
-              className="rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-medium text-slate-800 focus:border-slate-400 focus:outline-none"
+              className="rounded-full border border-transparent bg-slate-100/80 px-3 py-1.5 text-[12px] font-medium text-slate-800 transition hover:bg-slate-200/70 focus:border-slate-300 focus:outline-none"
             >
               {(parts.length > 0
                 ? parts
                 : [
-                  { id: "overhang_bridge", name: "Overhang Bridge" },
-                  { id: "density_cube", name: "Density Cube" },
-                  { id: "tensile_bar", name: "ASTM Tensile Bar" },
-                  { id: "hollow_cylinder", name: "Thin-Wall Ring" },
-                  { id: "single_pad", name: "Mesoscale Pad" },
-                ]
+                    { id: "overhang_bridge", name: "Overhang Bridge" },
+                    { id: "density_cube", name: "Density Cube" },
+                    { id: "tensile_bar", name: "ASTM Tensile Bar" },
+                    { id: "hollow_cylinder", name: "Thin-Wall Ring" },
+                    { id: "single_pad", name: "Mesoscale Pad" },
+                  ]
               ).map((p) => (
                 <option key={p.id} value={p.id}>
                   {p.name}
@@ -1015,7 +1158,7 @@ export default function App() {
                 }))
               }
               aria-label="Scanning Strategy"
-              className="rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-medium text-slate-800 focus:border-slate-400 focus:outline-none"
+              className="rounded-full border border-transparent bg-slate-100/80 px-3 py-1.5 text-[12px] font-medium text-slate-800 transition hover:bg-slate-200/70 focus:border-slate-300 focus:outline-none"
             >
               <option value="ai_adaptive">AI Adaptive</option>
               <option value="island">Island (CL)</option>
@@ -1028,7 +1171,7 @@ export default function App() {
               value={config.material}
               onChange={(e) => handleMaterialChange(e.target.value)}
               aria-label="Material"
-              className="rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-medium text-slate-800 focus:border-slate-400 focus:outline-none"
+              className="rounded-full border border-transparent bg-slate-100/80 px-3 py-1.5 text-[12px] font-medium text-slate-800 transition hover:bg-slate-200/70 focus:border-slate-300 focus:outline-none"
             >
               {(materials.length > 0
                 ? materials.map((m) => m.name)
@@ -1040,100 +1183,96 @@ export default function App() {
               ))}
             </select>
 
-            {/* Power (20 - 200 W Mlab 200R Envelope) */}
-            <div className="flex items-center gap-1.5">
-              <span className="text-xs text-slate-500">P</span>
-              <input
-                type="range"
-                min={20}
-                max={200}
-                step={5}
-                value={config.laser.power_w}
-                onChange={(e) =>
-                  setConfig((p) => ({
-                    ...p,
-                    laser: { ...p.laser, power_w: Number(e.target.value) },
-                  }))
-                }
-                className="w-16 sm:w-20"
-              />
-              <span className="w-10 text-right text-xs font-semibold text-slate-800 tabular-nums">
-                {config.laser.power_w}W
-              </span>
-            </div>
+            <div className="hidden h-5 w-px bg-slate-200/80 sm:block" />
 
-            <div className="flex items-center gap-1.5">
-              <span className="text-xs text-slate-500">v</span>
-              <input
-                type="range"
-                min={200}
-                max={2500}
-                step={50}
-                value={config.laser.scan_speed_mm_s}
-                onChange={(e) =>
-                  setConfig((p) => ({
-                    ...p,
-                    laser: { ...p.laser, scan_speed_mm_s: Number(e.target.value) },
-                  }))
-                }
-                className="w-16 sm:w-20"
-              />
-              <span className="w-14 text-right text-xs font-semibold text-slate-800 tabular-nums">
-                {config.laser.scan_speed_mm_s}
-              </span>
-            </div>
+            {/* On-Demand Laser Power & Speed Tuning Pill */}
+            <button
+              onClick={() => setTuneOpen((o) => !o)}
+              className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[12px] font-medium transition tabular-nums ${
+                tuneOpen
+                  ? "bg-slate-900 text-white"
+                  : "bg-slate-100/80 text-slate-800 hover:bg-slate-200/70"
+              }`}
+              title="Tune laser power, scan speed, hatch spacing, and layer thickness"
+            >
+              <SlidersHorizontal className="h-3.5 w-3.5 opacity-75" />
+              <span>{config.laser.power_w} W</span>
+              <span className="opacity-40">·</span>
+              <span>{config.laser.scan_speed_mm_s} mm/s</span>
+            </button>
 
             {metrics && regimeMeta && (
-              <>
-                <div className="hidden h-5 w-px bg-slate-200 sm:block" />
-                <button
-                  onClick={() => setOpenDrawer(openDrawer === "thermal" ? null : "thermal")}
-                  className="inline-flex items-center gap-2 rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs transition hover:border-slate-300 hover:bg-slate-100 tabular-nums"
-                  title="Open Thermal Maps"
+              <button
+                onClick={() => setOpenDrawer(openDrawer === "thermal" ? null : "thermal")}
+                className="inline-flex items-center gap-2 rounded-full border border-slate-200/80 bg-white/90 px-3 py-1.5 text-[12px] transition hover:border-slate-300 tabular-nums"
+                title="Open Thermal Inspector"
+              >
+                <span className="font-semibold text-slate-800">
+                  {metrics.width_um.toFixed(0)}×{metrics.depth_um.toFixed(0)} µm
+                </span>
+                <span
+                  className={`rounded-full border px-2 py-0.5 text-[10.5px] font-semibold ${regimeMeta.bg} ${regimeMeta.text} ${regimeMeta.border}`}
                 >
-                  <span className="font-semibold text-slate-800">
-                    {metrics.width_um.toFixed(0)}×{metrics.depth_um.toFixed(0)} µm
-                  </span>
-                  <span
-                    className={`rounded-full border px-2 py-0.5 text-[11px] font-medium ${regimeMeta.bg} ${regimeMeta.text} ${regimeMeta.border}`}
-                  >
-                    {regimeMeta.label}
-                  </span>
-                </button>
-              </>
+                  {regimeMeta.label}
+                </span>
+              </button>
             )}
           </div>
         </div>
       </footer>
 
-      {/* SURFACE 3: ON-DEMAND RIGHT FROSTED GLASS DRAWER */}
+      {/* SURFACE 3: SPACIOUS FROSTED STUDIO DRAWER */}
       {openDrawer && (
-        <aside className="fixed bottom-22 right-4 top-18 z-30 flex w-[calc(100vw-2rem)] max-w-[430px] flex-col overflow-hidden rounded-2xl border border-slate-900/10 bg-white/92 shadow-2xl shadow-slate-900/15 backdrop-blur-xl sm:right-6">
-          <div className="flex items-center justify-between border-b border-slate-200/80 px-4 py-3">
-            <h2 className="text-sm font-semibold text-slate-900">
+        <aside className="fixed bottom-24 right-5 top-20 z-30 flex w-[calc(100vw-2.5rem)] max-w-[456px] flex-col overflow-hidden rounded-3xl border border-slate-900/8 bg-white/90 shadow-[0_28px_70px_-20px_rgba(15,23,42,0.24)] backdrop-blur-2xl sm:right-7">
+          <div className="flex items-center justify-between border-b border-slate-200/70 px-5 py-3.5">
+            <h2 className="text-[14px] font-semibold tracking-tight text-slate-900">
               {openDrawer === "ai"
                 ? "AI Adaptive Scan & Bayesian Optimizer"
                 : openDrawer === "learn"
-                  ? "Learn LPBF — Virtual Lab Curriculum"
-                  : openDrawer === "experiment"
-                    ? "Experiment & Scan Strategy"
-                    : openDrawer === "thermal"
-                      ? "Melt-Pool Thermal Inspector"
-                      : openDrawer === "doe"
-                        ? "Process Map (DOE)"
-                        : openDrawer === "ansys"
-                          ? "ANSYS FEA (PyMAPDL / PyAdditive)"
-                          : "Mlab 200R Lab & Process Options"}
+                  ? "Learn LPBF — Virtual Lab"
+                  : openDrawer === "ansys"
+                    ? "ANSYS 2023 R1 FEA Studio"
+                    : "Mlab 200R Studio"}
             </h2>
             <button
               onClick={() => setOpenDrawer(null)}
-              className="rounded-full p-1 text-slate-400 transition hover:bg-slate-100 hover:text-slate-700"
+              className="rounded-full p-1.5 text-slate-400 transition hover:bg-slate-100 hover:text-slate-700"
             >
               <X className="h-4 w-4" />
             </button>
           </div>
 
-          <div className="flex-1 space-y-4 overflow-y-auto p-4 select-text">
+          {/* Unified 4-Tab Studio Bar when inspecting Build / Thermal / DOE / Machine */}
+          {(openDrawer === "experiment" ||
+            openDrawer === "thermal" ||
+            openDrawer === "doe" ||
+            openDrawer === "options") && (
+            <div className="grid grid-cols-4 gap-1 border-b border-slate-200/70 bg-slate-50/70 px-4 py-2">
+              {(
+                [
+                  ["experiment", "Build", Layers],
+                  ["thermal", "Thermal", Flame],
+                  ["doe", "DOE Map", Grid3X3],
+                  ["options", "Machine", SlidersHorizontal],
+                ] as const
+              ).map(([tabId, label, TabIcon]) => (
+                <button
+                  key={tabId}
+                  onClick={() => setOpenDrawer(tabId)}
+                  className={`inline-flex items-center justify-center gap-1 rounded-xl px-2 py-1.5 text-[11.5px] font-semibold transition ${
+                    openDrawer === tabId
+                      ? "bg-white text-slate-900 shadow-xs"
+                      : "text-slate-500 hover:text-slate-800"
+                  }`}
+                >
+                  <TabIcon className="h-3 w-3" />
+                  {label}
+                </button>
+              ))}
+            </div>
+          )}
+
+          <div className="flex-1 space-y-4 overflow-y-auto p-5 select-text">
             {openDrawer === "ai" && (
               <AiLabDrawer
                 config={config}
@@ -1223,8 +1362,8 @@ export default function App() {
                       <button
                         onClick={() => setPhysicsSource("analytical")}
                         className={`rounded-md px-2.5 py-1 text-[11px] font-medium ${physicsSource === "analytical"
-                            ? "bg-white text-slate-900 shadow-xs"
-                            : "text-slate-600"
+                          ? "bg-white text-slate-900 shadow-xs"
+                          : "text-slate-600"
                           }`}
                       >
                         Analytical
@@ -1232,8 +1371,8 @@ export default function App() {
                       <button
                         onClick={() => setPhysicsSource("ansys")}
                         className={`rounded-md px-2.5 py-1 text-[11px] font-medium ${physicsSource === "ansys"
-                            ? "bg-orange-600 text-white shadow-xs"
-                            : "text-slate-600"
+                          ? "bg-orange-600 text-white shadow-xs"
+                          : "text-slate-600"
                           }`}
                       >
                         ANSYS {String(ansysResult.metadata.ansys_version ?? "FEA")}
@@ -1316,13 +1455,12 @@ export default function App() {
                         ANSYS SOLID185 Residual Stress
                       </span>
                       <span
-                        className={`rounded-full px-2 py-0.5 text-[10.5px] font-medium capitalize ${
-                          ansysResult.structural_metrics.recoater_collision_risk === "high"
+                        className={`rounded-full px-2 py-0.5 text-[10.5px] font-medium capitalize ${ansysResult.structural_metrics.recoater_collision_risk === "high"
                             ? "bg-rose-100 text-rose-700"
                             : ansysResult.structural_metrics.recoater_collision_risk === "moderate"
                               ? "bg-amber-100 text-amber-700"
                               : "bg-emerald-100 text-emerald-700"
-                        }`}
+                          }`}
                       >
                         Recoater: {ansysResult.structural_metrics.recoater_collision_risk}
                       </span>

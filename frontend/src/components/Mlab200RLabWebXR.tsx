@@ -123,12 +123,12 @@ const CAMERA_PRESETS: Record<
   { pos: [number, number, number]; target: [number, number, number] }
 > = {
   lab: {
-    pos: [1.85, 1.72, 3.25],
-    target: [0.22, 0.96, -0.15],
+    pos: [2.15, 1.84, 4.25],
+    target: [0.32, 1.04, -0.1],
   },
   machine: {
-    pos: [0.95, 1.38, 2.05],
-    target: [0.05, 0.96, 0.08],
+    pos: [1.05, 1.42, 2.25],
+    target: [0.05, 0.98, 0.08],
   },
   chamber: {
     pos: [0.02, 1.13, 1.08],
@@ -995,8 +995,8 @@ export const Mlab200RLabWebXR = forwardRef<Mlab200RLabHandle, Mlab200RLabWebXRPr
       if (!container) return;
 
       const scene = new THREE.Scene();
-      scene.background = new THREE.Color(0xedf0f4);
-      scene.fog = new THREE.Fog(0xedf0f4, 8.5, 20.0);
+      scene.background = new THREE.Color(0xf2f4f8);
+      scene.fog = new THREE.Fog(0xf2f4f8, 10.5, 26.0);
       sceneRef.current = scene;
 
       const renderer = new THREE.WebGLRenderer({
@@ -1028,45 +1028,49 @@ export const Mlab200RLabWebXR = forwardRef<Mlab200RLabHandle, Mlab200RLabWebXRPr
       xrRigRef.current = xrRig;
 
       const camera = new THREE.PerspectiveCamera(
-        38,
+        34,
         container.clientWidth / Math.max(1, container.clientHeight),
         0.03,
-        35
+        45
       );
       camera.position.set(...CAMERA_PRESETS.lab.pos);
       xrRig.add(camera);
 
       const controls = new OrbitControls(camera, renderer.domElement);
       controls.enableDamping = true;
-      controls.dampingFactor = 0.07;
+      controls.dampingFactor = 0.065;
       controls.minDistance = 0.18;
-      controls.maxDistance = 6.2;
-      controls.maxPolarAngle = Math.PI * 0.495;
+      controls.maxDistance = 8.2;
+      controls.maxPolarAngle = Math.PI * 0.492;
       controls.target.set(...CAMERA_PRESETS.lab.target);
       controls.addEventListener("start", () => {
         camTransitionRef.current = false;
       });
 
-      // Crisp Bright Cleanroom Lab Lighting
-      scene.add(new THREE.HemisphereLight(0xffffff, 0xdbe4f0, 1.08));
+      // Architectural Daylight Cleanroom Lighting (Bright, Sculptural, Zero Haze)
+      scene.add(new THREE.HemisphereLight(0xffffff, 0xe2e8f0, 1.15));
 
-      const keyLight = new THREE.DirectionalLight(0xfffdf9, 1.65);
-      keyLight.position.set(2.4, 3.8, 2.8);
+      const keyLight = new THREE.DirectionalLight(0xfffdf8, 1.7);
+      keyLight.position.set(2.8, 4.6, 3.4);
       keyLight.castShadow = true;
       keyLight.shadow.mapSize.set(2048, 2048);
       keyLight.shadow.camera.near = 0.5;
-      keyLight.shadow.camera.far = 14;
-      keyLight.shadow.camera.left = -4.2;
-      keyLight.shadow.camera.right = 4.2;
-      keyLight.shadow.camera.top = 3.5;
-      keyLight.shadow.camera.bottom = -2.2;
-      keyLight.shadow.bias = -0.0004;
-      keyLight.shadow.radius = 3.5;
+      keyLight.shadow.camera.far = 16;
+      keyLight.shadow.camera.left = -5.0;
+      keyLight.shadow.camera.right = 5.0;
+      keyLight.shadow.camera.top = 4.2;
+      keyLight.shadow.camera.bottom = -2.8;
+      keyLight.shadow.bias = -0.00035;
+      keyLight.shadow.radius = 4.0;
       scene.add(keyLight);
 
-      const labFill = new THREE.DirectionalLight(0xeef6ff, 0.52);
-      labFill.position.set(-3.2, 2.6, 1.8);
+      const labFill = new THREE.DirectionalLight(0xeef6ff, 0.56);
+      labFill.position.set(-3.8, 3.2, 2.2);
       scene.add(labFill);
+
+      const rimLight = new THREE.DirectionalLight(0xe0f2fe, 0.45);
+      rimLight.position.set(-1.2, 3.6, -3.2);
+      scene.add(rimLight);
 
       // Shared PBR Materials
       const matPearlGray = new THREE.MeshStandardMaterial({
@@ -1143,14 +1147,38 @@ export const Mlab200RLabWebXR = forwardRef<Mlab200RLabHandle, Mlab200RLabWebXRPr
         metalness: 0.25,
       });
       const matLabWall = new THREE.MeshStandardMaterial({
-        color: 0xf4f6f9,
-        roughness: 0.86,
+        color: 0xf7f9fc,
+        roughness: 0.84,
         metalness: 0.02,
       });
+      // Architectural satin resin cleanroom floor with whisper-fine tile seam grid
+      const floorCanvas = document.createElement("canvas");
+      floorCanvas.width = 512;
+      floorCanvas.height = 512;
+      const fctx = floorCanvas.getContext("2d")!;
+      fctx.fillStyle = "#e6ebf1";
+      fctx.fillRect(0, 0, 512, 512);
+      fctx.strokeStyle = "rgba(148, 163, 184, 0.22)";
+      fctx.lineWidth = 2;
+      fctx.strokeRect(1, 1, 510, 510);
+      fctx.strokeStyle = "rgba(148, 163, 184, 0.09)";
+      fctx.lineWidth = 1;
+      fctx.beginPath();
+      fctx.moveTo(256, 0);
+      fctx.lineTo(256, 512);
+      fctx.moveTo(0, 256);
+      fctx.lineTo(512, 256);
+      fctx.stroke();
+      const floorTex = new THREE.CanvasTexture(floorCanvas);
+      floorTex.wrapS = THREE.RepeatWrapping;
+      floorTex.wrapT = THREE.RepeatWrapping;
+      floorTex.repeat.set(10, 9);
+      floorTex.colorSpace = THREE.SRGBColorSpace;
       const matLabFloor = new THREE.MeshStandardMaterial({
-        color: 0xdce1e8,
-        roughness: 0.62,
-        metalness: 0.08,
+        color: 0xffffff,
+        map: floorTex,
+        roughness: 0.46,
+        metalness: 0.06,
       });
 
       const nameplateTex = createNameplateTexture();
@@ -1221,62 +1249,93 @@ export const Mlab200RLabWebXR = forwardRef<Mlab200RLabHandle, Mlab200RLabWebXRPr
       };
 
       // =========================================================================
-      // 1. CLEANROOM METAL ADDITIVE MANUFACTURING LABORATORY ARCHITECTURE
+      // 1. GRAND ARCHITECTURAL CLEANROOM ADDITIVE MANUFACTURING HALL
       // =========================================================================
       const labRoomGroup = new THREE.Group();
       labRoomGroup.visible = hardwareRef.current.showLabRoom;
       scene.add(labRoomGroup);
       labRoomGroupRef.current = labRoomGroup;
 
-      // Seamless epoxy floor
-      const labFloor = new THREE.Mesh(new THREE.PlaneGeometry(10.5, 8.5), matLabFloor);
+      // Expansive satin-resin architectural laboratory floor
+      const labFloor = new THREE.Mesh(new THREE.PlaneGeometry(16.0, 14.0), matLabFloor);
       labFloor.rotation.x = -Math.PI / 2;
-      labFloor.position.set(0.3, 0, 1.2);
+      labFloor.position.set(0.3, 0, 2.0);
       labFloor.receiveShadow = true;
       labRoomGroup.add(labFloor);
 
-      // Subtle laser workcell safety perimeter floor lines around Mlab 200R + Glove Box
-      const lineMat = new THREE.MeshBasicMaterial({ color: 0xf59e0b, transparent: true, opacity: 0.6 });
-      addBox(labRoomGroup, 2.85, 0.002, 0.032, 0.28, 0.002, 1.02, lineMat, false);
-      addBox(labRoomGroup, 0.032, 0.002, 2.45, -1.14, 0.002, -0.2, lineMat, false);
-      addBox(labRoomGroup, 0.032, 0.002, 2.45, 1.7, 0.002, -0.2, lineMat, false);
+      // Subtle architectural workcell equipment pad framing Mlab 200R + Glove Box
+      const matWorkcellPad = new THREE.MeshStandardMaterial({
+        color: 0xdbe2ec,
+        roughness: 0.55,
+        metalness: 0.08,
+      });
+      addBox(labRoomGroup, 3.05, 0.004, 2.35, 0.34, 0.002, 0.02, matWorkcellPad, false);
 
-      // Cleanroom Back Wall (z = -1.85), Left Wall (x = -3.95), Right Wall (x = +4.45)
-      const backWall = new THREE.Mesh(new THREE.PlaneGeometry(8.5, 3.3), matLabWall);
-      backWall.position.set(0.25, 1.65, -1.85);
+      // Razor-fine understated architectural perimeter line
+      const lineMat = new THREE.MeshBasicMaterial({
+        color: 0xea580c,
+        transparent: true,
+        opacity: 0.36,
+      });
+      addBox(labRoomGroup, 3.08, 0.002, 0.014, 0.34, 0.0045, 1.2, lineMat, false);
+      addBox(labRoomGroup, 0.014, 0.002, 2.38, -1.195, 0.0045, 0.02, lineMat, false);
+      addBox(labRoomGroup, 0.014, 0.002, 2.38, 1.875, 0.0045, 0.02, lineMat, false);
+
+      // Tall Gallery Cleanroom Walls (4.5 m ceiling height for grand architectural feel!)
+      const backWall = new THREE.Mesh(new THREE.PlaneGeometry(15.0, 4.6), matLabWall);
+      backWall.position.set(0.3, 2.3, -2.15);
       backWall.receiveShadow = true;
       labRoomGroup.add(backWall);
 
-      const leftWall = new THREE.Mesh(new THREE.PlaneGeometry(7.2, 3.3), matLabWall);
+      const leftWall = new THREE.Mesh(new THREE.PlaneGeometry(12.5, 4.6), matLabWall);
       leftWall.rotation.y = Math.PI / 2;
-      leftWall.position.set(-3.95, 1.65, 1.7);
+      leftWall.position.set(-5.2, 2.3, 2.6);
       leftWall.receiveShadow = true;
       labRoomGroup.add(leftWall);
 
-      const rightWall = new THREE.Mesh(new THREE.PlaneGeometry(7.2, 3.3), matLabWall);
+      const rightWall = new THREE.Mesh(new THREE.PlaneGeometry(12.5, 4.6), matLabWall);
       rightWall.rotation.y = -Math.PI / 2;
-      rightWall.position.set(4.45, 1.65, 1.7);
+      rightWall.position.set(5.8, 2.3, 2.6);
       rightWall.receiveShadow = true;
       labRoomGroup.add(rightWall);
 
-      // Architectural cleanroom wall panel vertical seams & dark baseboards
-      const seamMat = new THREE.MeshBasicMaterial({ color: 0xdbe1ea });
-      for (let wx = -3.2; wx <= 3.8; wx += 1.4) {
-        addBox(labRoomGroup, 0.008, 3.2, 0.008, wx, 1.6, -1.842, seamMat, false);
+      // Architectural panel seams, sleek brushed-aluminum skirting, and clerestory glass band
+      const seamMat = new THREE.MeshBasicMaterial({ color: 0xe2e8f0 });
+      for (let wx = -4.2; wx <= 4.8; wx += 1.5) {
+        addBox(labRoomGroup, 0.008, 4.5, 0.008, wx, 2.25, -2.142, seamMat, false);
       }
-      addBox(labRoomGroup, 8.5, 0.1, 0.025, 0.25, 0.05, -1.838, matAnthracite, false);
-      addBox(labRoomGroup, 0.025, 0.1, 7.2, -3.938, 0.05, 1.7, matAnthracite, false);
-      addBox(labRoomGroup, 0.025, 0.1, 7.2, 4.438, 0.05, 1.7, matAnthracite, false);
+      const matSkirting = new THREE.MeshStandardMaterial({
+        color: 0x94a3b8,
+        roughness: 0.38,
+        metalness: 0.45,
+      });
+      addBox(labRoomGroup, 15.0, 0.065, 0.018, 0.3, 0.0325, -2.14, matSkirting, false);
+      addBox(labRoomGroup, 0.018, 0.065, 12.5, -5.19, 0.0325, 2.6, matSkirting, false);
+      addBox(labRoomGroup, 0.018, 0.065, 12.5, 5.79, 0.0325, 2.6, matSkirting, false);
 
-      // Overhead Cleanroom Linear LED Light Troffers
+      // Panoramic Architectural Clerestory Daylight Transom across upper back wall
+      const matClerestoryGlow = new THREE.MeshStandardMaterial({
+        color: 0xe0f2fe,
+        emissive: 0xf0f9ff,
+        emissiveIntensity: 0.85,
+        roughness: 0.15,
+      });
+      addBox(labRoomGroup, 9.6, 0.92, 0.025, 0.3, 3.42, -2.135, matClerestoryGlow, false);
+      addBox(labRoomGroup, 9.68, 0.03, 0.04, 0.3, 2.96, -2.125, matSideTrim, false);
+      addBox(labRoomGroup, 9.68, 0.03, 0.04, 0.3, 3.88, -2.125, matSideTrim, false);
+      for (const mx of [-4.5, -2.1, 0.3, 2.7, 5.1]) {
+        addBox(labRoomGroup, 0.028, 0.95, 0.04, mx, 3.42, -2.125, matSideTrim, false);
+      }
+
+      // Grand Overhead Architectural Linear Skylight Coffers (y = 4.42 m)
       const trofferMat = new THREE.MeshStandardMaterial({
         color: 0xffffff,
         emissive: 0xffffff,
-        emissiveIntensity: 1.4,
+        emissiveIntensity: 1.5,
       });
-      for (const tx of [-1.4, 0.3, 2.0]) {
-        addBox(labRoomGroup, 0.24, 0.04, 1.6, tx, 3.18, 0.1, matSideTrim, false);
-        addBox(labRoomGroup, 0.18, 0.01, 1.52, tx, 3.155, 0.1, trofferMat, false);
+      for (const tx of [-2.2, 0.3, 2.8]) {
+        addBox(labRoomGroup, 0.36, 0.04, 2.8, tx, 4.44, 0.2, matSideTrim, false);
+        addBox(labRoomGroup, 0.28, 0.012, 2.68, tx, 4.415, 0.2, trofferMat, false);
       }
 
       // Wall-Mounted LPBF Lab Safety & O2 Monitor Sign (Back Wall, right of Mlab)
@@ -1284,12 +1343,12 @@ export const Mlab200RLabWebXR = forwardRef<Mlab200RLabHandle, Mlab200RLabWebXRPr
         new THREE.PlaneGeometry(0.92, 0.46),
         new THREE.MeshStandardMaterial({ map: wallSignTex, roughness: 0.35 })
       );
-      wallSign.position.set(1.18, 1.85, -1.835);
+      wallSign.position.set(1.22, 1.98, -2.135);
       labRoomGroup.add(wallSign);
 
       // --- LAB PERIPHERAL 1: Inert Gas Cylinder Rack (Argon 5.0 + Nitrogen) ---
       const gasRack = new THREE.Group();
-      gasRack.position.set(-1.95, 0, -1.48);
+      gasRack.position.set(-1.95, 0, -1.78);
       labRoomGroup.add(gasRack);
 
       // Wall steel retention bracket & base plate
